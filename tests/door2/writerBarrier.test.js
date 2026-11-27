@@ -828,6 +828,16 @@ const STORAGE_MODULE = new URL('../../src/lib/door2/draftStorage.js', import.met
 const PLANNER_MODULE = new URL('../../src/lib/door2/planner.js', import.meta.url).href;
 const FIXTURES_MODULE = new URL('./fixtures/skeletonFixtures.js', import.meta.url).href;
 
+// KEY ORDER IN `trip` MATTERS — keep `extra` first.
+// Object.values() walks keys in insertion order. With `extra` (the deep chain) first,
+// recursiveReplica descends it while still cold. If `base` is walked first, the function
+// warms up, V8 can move it to a faster tier mid-descent, its stack use per call drops, and
+// the walk can finish instead of overflowing — so the RangeError calibration check in
+// assertDeepProbeIsLoadBearing failed intermittently under parallel test runs.
+// Measured on Node v26.7.0 / darwin arm64 (Oct 2026): overflow depth 3578–3836 with
+// `extra` last, 3165 with `extra` first; DEEP = 4200. This is a test-harness issue only:
+// the production writer's walk (carriesReservedIdentity) is iterative.
+// `base` has no `extra` key; keep it that way, or `...base` would overwrite the chain.
 /**
  * One deep-payload probe, in its own process with a stated stack size. The payload is a
  * real producer trip with one ordinary identity-free object chain added, and the child
@@ -864,7 +874,7 @@ function deepProbe({ depth, identityAtDepth = false }) {
     let node = chain;
     for (let i = 0; i < ${depth}; i += 1) node = node.child = {};
     ${identityAtDepth ? 'node.identity = null;' : ''}
-    const trip = { ...base, history: [], extra: chain };
+    const trip = { extra: chain, ...base, history: [] };
 
     const out = {
       depth: ${depth},
