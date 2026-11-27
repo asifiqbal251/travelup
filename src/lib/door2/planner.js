@@ -168,7 +168,7 @@ export function buildSkeletonTrip(spec, data = PILOT_DATA, options = {}) {
       conflictOptions.push({ action: 'check_back_later', detail: "We can't give this place a stay on this route yet" });
     }
     return makeFailure(FAILURE_STATES.REQUIRED_PLACE_CONFLICT, conflictOptions, {
-      message: `This route can't give ${missingRequired.map(placeNameOf).join(' and ')} a stay on a ${N}-day trip.`,
+      message: `This route can't give ${missingRequired.map(placeNameOf).join(' and ')} a stay in ${N} days.`,
       detail: { reason: 'required_place_has_no_stay', requiredPlaceIds: [...required],
         missingPlaceIds: [...missingRequired], routePackageId: best.routePackageId }
     });
