@@ -129,6 +129,51 @@ export function buildSkeletonTrip(spec, data = PILOT_DATA, options = {}) {
     return makeFailure(FAILURE_STATES.DURATION_TOO_SHORT, options, { detail });
   }
 
+  // 4b. A required place that still cannot appear is a traveller state, not an
+  //     engine bug. validate.js checks the same rule as a THROWN invariant, which
+  //     surfaces as a data-integrity error with no way forward, so refuse it here
+  //     by name with real options instead.
+  const placeNameOf = (id) => getPlace(data.places, id)?.name ?? id;
+  const appearsInSchedule = (placeId) => {
+    const asStay = scheduled.value.stops.some((stated) => {
+      const stop = best.stops.find((s) => s.id === stated.stopId);
+      return stop?.placeId === placeId && stated.nights >= 1;
+    });
+    if (asStay) return true;
+    return scheduled.value.days.some((day) =>
+      day.blocks.some((b) => b.type === 'open' && b.placeId === placeId));
+  };
+  const missingRequired = required.filter((id) => !appearsInSchedule(id));
+  if (missingRequired.length > 0) {
+    const conflictOptions = [];
+    // The scheduler now gives every required stop that CAN hold a night one
+    // before spreading the rest, so a place is still missing only because the
+    // nights ran out (one more day per missing place fixes it) or because none
+    // of its stops can ever hold a night (no duration helps).
+    const extendable = missingRequired.filter((id) => best.stops.some((s) => s.placeId === id && s.maxNights >= 1));
+    if (extendable.length > 0) {
+      conflictOptions.push({ action: 'extend', days: extendable.length, detail: `+${extendable.length} ${extendable.length === 1 ? 'day' : 'days'}` });
+    }
+    for (const placeId of missingRequired) {
+      const reducedSpec = { ...spec, requiredPlaceIds: required.filter((id) => id !== placeId) };
+      const reduced = selectRoutes(reducedSpec, data, { reviewPolicy });
+      if (!reduced.ok) continue;
+      const fitting = firstFittingCandidate(reduced.value, reducedSpec, data, scheduleOptions);
+      if (fitting) {
+        conflictOptions.push({ action: 'remove_place', placeId, routePackageId: fitting.routePackageId,
+          detail: `Drop ${placeNameOf(placeId)} to fit ${N} days` });
+      }
+    }
+    if (conflictOptions.length === 0) {
+      conflictOptions.push({ action: 'check_back_later', detail: "We can't give this place a stay on this route yet" });
+    }
+    return makeFailure(FAILURE_STATES.REQUIRED_PLACE_CONFLICT, conflictOptions, {
+      message: `This route can't give ${missingRequired.map(placeNameOf).join(' and ')} a stay on a ${N}-day trip.`,
+      detail: { reason: 'required_place_has_no_stay', requiredPlaceIds: [...required],
+        missingPlaceIds: [...missingRequired], routePackageId: best.routePackageId }
+    });
+  }
+
   // 5. Validate.
   const validation = validateSkeleton(scheduled.value, best, spec, data, { reviewPolicy, config: scheduleOptions.config, bufferRuleset: scheduleOptions.bufferRuleset });
   if (!validation.ok) return validation;
