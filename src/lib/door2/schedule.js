@@ -354,10 +354,13 @@ export function scheduleRoute(routeResult, spec, data, { config = SCHEDULE_CONFI
   const requiredPlaceIds = new Set(spec.requiredPlaceIds ?? []);
   for (const s of stops) {
     if (remaining === 0) break;
-    if (requiredPlaceIds.has(s.placeId) && s.maxNights >= 1 && nights[s.id] < 1) {
-      nights[s.id] += 1;
-      remaining -= 1;
-    }
+    if (!requiredPlaceIds.has(s.placeId) || s.maxNights < 1) continue;
+    // One night per required PLACE, not per stop: a place can appear as several
+    // stops (a Sacred Valley stay and a return pass-through), and one stay there
+    // satisfies the requirement.
+    if (stops.some((o) => o.placeId === s.placeId && nights[o.id] >= 1)) continue;
+    nights[s.id] += 1;
+    remaining -= 1;
   }
   // Round-robin in route order, one night per stop per pass.
   while (remaining > 0) {
