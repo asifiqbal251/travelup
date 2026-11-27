@@ -16,6 +16,7 @@ import {
 import { generateItinerary } from "@/lib/itinerary";
 import { generateMultiDestItinerary } from "@/lib/multiDestItinerary";
 import { generatePackingList } from "@/lib/packing";
+import { addCustomPackingItem, removeCustomPackingItem } from "@/lib/packingEdits";
 import { assessPracticality } from "@/lib/practicality";
 import { scoreWithPracticality } from "@/lib/scoring";
 import TripView, { TripHeader } from "@/components/TripView";
@@ -196,18 +197,15 @@ export default function TripDetail() {
   };
   const handleAdd = (label, category) => {
     const id = `custom-${Date.now()}`;
-    // Custom items start unchecked (B8 bug fix: previous code erroneously
-    // added the new id to checkedItemIds, pre-ticking every custom item).
-    persistPacking({
-      ...packingState,
-      customItems: [...packingState.customItems, { id, label, category }]
-    });
+    // Custom items start unchecked (B8 bug fix: earlier code added the new id
+    // to checkedItemIds, pre-ticking every custom item). The rule now lives in
+    // addCustomPackingItem so the saved-trip page cannot drift from it again.
+    persistPacking(addCustomPackingItem(packingState, { id, label, category }));
   };
+  // D-03: this built the next state from scratch, dropping removedItemIds and
+  // so un-deleting every generated item the traveller had removed.
   const handleRemove = (id) => {
-    persistPacking({
-      checkedItemIds: packingState.checkedItemIds.filter((x) => x !== id),
-      customItems: packingState.customItems.filter((c) => c.id !== id)
-    });
+    persistPacking(removeCustomPackingItem(packingState, id));
   };
   const handleReset = () => persistPacking({ checkedItemIds: [], customItems: [], removedItemIds: packingState.removedItemIds });
   // Bulk pack/unpack for a category's "Pack all" / "Unpack all" button.

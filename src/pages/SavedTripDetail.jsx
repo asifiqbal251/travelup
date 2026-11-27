@@ -8,6 +8,7 @@ import {
 import {
   getSavedTrip, updateSavedTripPacking, deleteSavedTrip, normalizeDestinationDisplay
 } from "@/lib/storage";
+import { addCustomPackingItem, removeCustomPackingItem } from "@/lib/packingEdits";
 import TripView, { TripHeader } from "@/components/TripView";
 import { toast } from "@/components/ui/use-toast";
 import { Trash2, Plane } from "lucide-react";
@@ -133,18 +134,16 @@ export default function SavedTripDetail() {
       : [...packingState.checkedItemIds, id];
     persistPacking({ ...packingState, checkedItemIds });
   };
+  // D-04: this page pre-ticked the item it had just added, and D-03: both of
+  // these built the next state from scratch, dropping removedItemIds and so
+  // un-deleting every generated item the traveller had removed. Both handlers
+  // now share the live trip page's builders.
   const handleAdd = (label, category) => {
     const id = `custom-${Date.now()}`;
-    persistPacking({
-      checkedItemIds: [...packingState.checkedItemIds, id],
-      customItems: [...packingState.customItems, { id, label, category }]
-    });
+    persistPacking(addCustomPackingItem(packingState, { id, label, category }));
   };
   const handleRemove = (id) => {
-    persistPacking({
-      checkedItemIds: packingState.checkedItemIds.filter((x) => x !== id),
-      customItems: packingState.customItems.filter((c) => c.id !== id)
-    });
+    persistPacking(removeCustomPackingItem(packingState, id));
   };
   const handleReset = () => persistPacking({ checkedItemIds: [], customItems: [], removedItemIds: packingState.removedItemIds });
   // See TripDetail.jsx's handleSetChecked for why this can't be N calls to
