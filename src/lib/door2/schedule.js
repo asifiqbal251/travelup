@@ -344,6 +344,21 @@ export function scheduleRoute(routeResult, spec, data, { config = SCHEDULE_CONFI
 
   const warnings = [];
   let remaining = N - minDays;
+  // A place the traveller required must actually appear. Before discretionary
+  // nights are spread, give one night to each required stop that can hold one
+  // and has none: round-robin alone reaches a 0-minNights stop only once every
+  // earlier stop is at its maximum, so a required pass-through stop could end
+  // on 0 nights and fail validate's required-place check as a thrown invariant.
+  // Only a stop whose OWN place is required is forced; a required excursion
+  // place is satisfied by its open block, so its host stop is left alone.
+  const requiredPlaceIds = new Set(spec.requiredPlaceIds ?? []);
+  for (const s of stops) {
+    if (remaining === 0) break;
+    if (requiredPlaceIds.has(s.placeId) && s.maxNights >= 1 && nights[s.id] < 1) {
+      nights[s.id] += 1;
+      remaining -= 1;
+    }
+  }
   // Round-robin in route order, one night per stop per pass.
   while (remaining > 0) {
     const eligible = stops.filter((s) => nights[s.id] < s.maxNights);
