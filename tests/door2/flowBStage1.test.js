@@ -903,28 +903,66 @@ test('amendment A1: a trip from another origin gets the same containment and Esc
   assert.equal(active(), chip);
 });
 
-// ── Amendment A2: the two replaced strings, as rendered ──────────────────────
+// ── Amendment A2, as amended by D-01: the strings, as rendered ───────────────
+//
+// D-01 (26 Nov 2026): the amber notice used to fire on `trip.status === 'draft'`
+// alone. No pilot trip is ever flagged that way -- every one reports
+// `status: 'valid'` -- while none of its 118 activity items has been through
+// human review and its travel times were researched by AI, so the traveller
+// saw only the early-access footer and no warning. The notice now fires on
+// unreviewed activity content as well, which today means on every Door 2 trip,
+// and it carries one wording for both triggers.
 
 const FOOTER = 'Early-access planner — selected routes from Vancouver: New York City, Tokyo with Kyoto options, Peru classic with Huaraz options, and the Eastern Canada corridor.';
-const DRAFT_NOTE = 'Draft itinerary — some transport details have not been reviewed. Use this for testing and feedback, not for booking.';
+const NOTICE = "Early-access route: activity suggestions and travel times are drafts that haven't been checked by a person yet. Use this to explore and send feedback — please don't book from it.";
+// Superseded by NOTICE; asserted absent so it cannot quietly come back.
+const OLD_DRAFT_NOTE = 'Draft itinerary — some transport details have not been reviewed. Use this for testing and feedback, not for booking.';
 
-test('amendment A2: the results footer and the draft note render the owner-approved text, and the old text is gone', async () => {
+test('amendment A2 / D-01: an ordinary built trip and a draft-flagged one both render the owner-approved notice in place of the footer, and the old text is gone', async () => {
+  // An ordinary built pilot trip: nothing about it is flagged draft, and it is
+  // exactly the case that used to carry no warning at all.
+  assert.equal(builtTrip('PE', 10).status, 'valid', 'the trip really does report itself valid');
   await buildConfirmed('Peru', 10);
   await screen.findByText(GLANCE);
-  assert.ok(screen.getByText(FOOTER));
-  assert.equal(screen.queryByText(DRAFT_NOTE), null, 'a reviewed trip carries no draft note');
+  const notice = screen.getByText(NOTICE);
+  assert.match(notice.textContent, /haven't been checked by a person yet/, 'says a person has not checked it');
+  assert.match(notice.textContent, /please don't book from it/, 'and carries the booking caution');
+  assert.doesNotMatch(notice.textContent, /verified|reviewed and|approved/i, 'does not suggest anything has been verified');
+  assert.equal(screen.queryByText(FOOTER), null, 'the notice replaces the footer');
+  assert.equal(screen.queryByText(OLD_DRAFT_NOTE), null, 'the superseded draft note is gone');
   assert.doesNotMatch(document.body.textContent, /Pilot preview — Peru and Eastern Canada|Not for real travellers/);
 
-  // The same trip, flagged draft: the flag decides which line shows, and nothing else changes.
+  // The same trip, flagged draft: the other trigger, the same one notice, and
+  // nothing else changes.
   const draft = { ...builtTrip('PE', 10), status: 'draft' };
   await reopenSaved(draft);
-  const note = screen.getByText(DRAFT_NOTE);
-  assert.match(note.textContent, /transport details have not been reviewed/, 'still warns that transport is unreviewed');
-  assert.match(note.textContent, /not for booking/, 'still carries the booking caution');
-  assert.doesNotMatch(note.textContent, /verified|reviewed and|approved/i, 'does not suggest the transport has been verified');
-  assert.equal(screen.queryByText(FOOTER), null, 'the draft note replaces the footer, as before');
+  assert.ok(screen.getByText(NOTICE), 'a draft-flagged trip shows the same notice');
+  assert.equal(screen.queryByText(FOOTER), null, 'the notice replaces the footer here too');
+  assert.equal(screen.queryByText(OLD_DRAFT_NOTE), null);
   assert.doesNotMatch(document.body.textContent, /Not for real travellers/);
   assert.equal(P.listDraftTrips().find((d) => d.label === 'Seeded trip').trip.status, 'draft', 'the stored flag is untouched');
+});
+
+test('D-01 (the discriminating control): a valid trip with no unreviewed activity on it keeps the early-access footer and shows no notice', async () => {
+  // Without this, the test above would pass just as well against a notice that
+  // is always on. There is no all-approved pilot trip to build -- that is
+  // D-01's point -- so the control is a trip carrying no activity content at
+  // all, which is the other way the condition goes false.
+  const trip = builtTrip('PE', 10);
+  const noActivities = {
+    ...trip,
+    days: trip.days.map((d) => ({ ...d, blocks: d.blocks.filter((b) => b.type !== 'activity') })),
+  };
+  assert.equal(noActivities.status, 'valid', 'still a valid trip');
+  assert.equal(
+    noActivities.days.some((d) => d.blocks.some((b) => b.activity)),
+    false,
+    'and really has no activity left on it'
+  );
+
+  await reopenSaved(noActivities);
+  assert.ok(screen.getByText(FOOTER), 'the early-access footer is what shows when nothing is unreviewed');
+  assert.equal(screen.queryByText(NOTICE), null, 'and the notice does not');
 });
 
 

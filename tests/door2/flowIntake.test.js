@@ -49,11 +49,19 @@ test('B1: Intake -> build (Peru, October, 10 days, couple)', async () => {
 
   assert.ok(screen.queryByText(/can't be built yet/) === null, 'no failure panel');
   assert.ok(screen.queryByText(/Nothing curated for this slot/) === null, 'no content gaps');
-  assert.ok(screen.queryByText(/Draft data|Draft itinerary/) === null, 'no draft banner (reviewed pilot data)');
+  // D-01: the pilot's activity content is all pending_review and its travel
+  // times were researched by AI, so a built trip carries the unreviewed-content
+  // notice -- and the early-access footer it replaces must not also be shown.
   assert.ok(
-    screen.getByText('Early-access planner — selected routes from Vancouver: New York City, Tokyo with Kyoto options, Peru classic with Huaraz options, and the Eastern Canada corridor.'),
-    'footer names every selected route'
+    screen.getByText("Early-access route: activity suggestions and travel times are drafts that haven't been checked by a person yet. Use this to explore and send feedback — please don't book from it."),
+    'the unreviewed-content notice is shown'
   );
+  assert.equal(
+    screen.queryByText(/^Early-access planner — selected routes from Vancouver/),
+    null,
+    'the footer it replaces is not also on the page'
+  );
+  assert.ok(screen.queryByText(/Draft itinerary — some transport details/) === null, 'and not the superseded draft note');
 });
 
 test('B2: duration_too_short at 5 days offers "Add 3 days", which yields a valid 8-day trip', async () => {

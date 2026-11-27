@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 const EvidenceTripContext = createContext(null);
 import { makeDayLighter, swapActivity, swapDays, swappableDays, undo } from "@/lib/door2/edit";
 import { PILOT_DATA } from "@/lib/door2/planner";
+import { PILOT_CONTENT } from "@/lib/door2/pilotContent";
 import { PILOT_PLACES, PILOT_ROUTE_FAMILIES, PILOT_ROUTE_PACKAGES } from "@/lib/door2/pilotData";
 import { backToMove, dayTripChangeLines, pickMove, positionLabel, proposalColumns } from "@/lib/door2/proposalView";
 import {
@@ -369,6 +370,36 @@ function isEmptyDay(day) {
   return (
     day.blocks.length > 0 &&
     day.blocks.every((b) => (b.durationHours ?? 0) === 0 && (b.type === "rest" || b.note === "in_transit"))
+  );
+}
+
+// ── The draft notice (D-01) ───────────────────────────────────────────────────
+//
+// Nothing a Door 2 trip shows has been through human review yet: every
+// PILOT_CONTENT item is `pending_review` (pilotContent.js), and the travel
+// times were researched by AI rather than checked by a person. The notice used
+// to key off `trip.status` alone, which pilot trips report as "valid", so the
+// traveller saw only the "Early-access planner" line and no warning at all.
+//
+// An activity block's copy carries no status of its own -- activityFor() in
+// fill.js copies templateId, title, slot and the prose -- so the status is
+// looked up by `templateId` in PILOT_CONTENT, whose ids it is a copy of.
+// Anything not `approved`, INCLUDING an id that is not there at all, counts as
+// unreviewed: an id we cannot find is not an id a person has signed off, and
+// warning is the safe direction to be wrong in.
+const CONTENT_STATUS_BY_ID = new Map(PILOT_CONTENT.map((item) => [item.id, item.status]));
+
+// Owner-approved wording, verbatim (batch 1 brief, 26 Nov 2026).
+const DRAFT_NOTICE =
+  "Early-access route: activity suggestions and travel times are drafts that haven't been checked by a person yet. Use this to explore and send feedback — please don't book from it.";
+
+/** True if any activity on the trip is content no person has approved. */
+function hasUnreviewedContent(trip) {
+  return (trip.days ?? []).some((day) =>
+    (day.blocks ?? []).some((block) => {
+      const templateId = block.activity?.templateId;
+      return templateId != null && CONTENT_STATUS_BY_ID.get(templateId) !== "approved";
+    })
   );
 }
 
@@ -2491,9 +2522,9 @@ export default function Door2Plan() {
                   </button>
                 </div>
 
-                {activeTrip.status === "draft" ? (
+                {activeTrip.status === "draft" || hasUnreviewedContent(activeTrip) ? (
                   <p className="text-center text-xs text-amber-500/80 pt-4">
-                    Draft itinerary — some transport details have not been reviewed. Use this for testing and feedback, not for booking.
+                    {DRAFT_NOTICE}
                   </p>
                 ) : (
                   <p className="text-center text-xs text-slate-500 pt-4">
