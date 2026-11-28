@@ -545,10 +545,21 @@ test('#8: a reopened trip opens, shows, takes activity edits and saves with no c
   await screen.findByText('Swapped');
   await user.click(screen.getAllByRole('button', { name: /options/ })[0]);
   await user.click(await screen.findByText('Make lighter'));
+  // Day 1 of this fixture is travel-only, so that Make lighter changes nothing.
+  // A no-op is not a change and no longer takes an Undo step (D-11 in the defect
+  // list): the Undo below therefore undoes the Swap above it, which is the last
+  // real change the traveller made. Until that was fixed the no-op absorbed this
+  // Undo, the Swap survived, and this test asserted `placed.length === 1` — it
+  // was passing on the defect. Press Undo, then make a fresh edit, so the test
+  // still proves both that Undo works and that a surviving edit reaches the save.
   await user.click(screen.getByRole('button', { name: 'Undo last change' }));
   await screen.findByText('Undone');
   assert.equal(dialog(), null, 'no prompt for activity edits');
   assert.equal(bytes(), stored, 'saved bytes untouched until the traveller saves');
+
+  await user.click(screen.getAllByText('Swap')[0]);
+  await screen.findAllByText('Swapped');
+  assert.equal(dialog(), null, 'still no prompt after a second activity edit');
 
   const saved = await save(user);
   assert.equal(dialog(), null, 'no prompt for saving');
