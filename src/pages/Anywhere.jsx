@@ -1,22 +1,21 @@
 import { useState } from "react";
-import { useLocation } from "react-router-dom";
-import PageNotFound from "@/lib/PageNotFound";
 import { base44 } from "@/api/base44Client";
 import AnywhereForm from "@/components/anywhere/AnywhereForm";
 import AnywherePlan from "@/components/anywhere/AnywherePlan";
 
-// Hidden experiment: an AI-written draft itinerary for any place in the world
-// (/anywhere?key=anywhere). Not linked from anywhere. Shares no code with the real
-// planner and saves nothing — the plan lives on screen until the page is reloaded.
+// Invited-testing experiment: an AI-written draft itinerary for any place in the
+// world. Not linked from anywhere, and not part of the public beta — the content
+// is unreviewed, which is the same reason Door 2 is invited-only. Access is the
+// real check in betaAccess.js, applied on the route in App.jsx; the `?key=` URL it
+// used at first was not access control and has been dropped. Shares no code with
+// the real planner and saves nothing — the plan lives on screen until reload.
 
 const MIN_DAYS = 3;
 const MAX_DAYS = 30;
 
-const BLANK_FORM = { place: "", days: 7, startingFrom: "", month: "", travellers: "" };
+const BLANK_FORM = { place: "", days: 7, startingFrom: "", month: "", travellers: "", needs: "" };
 
 export default function Anywhere() {
-  const location = useLocation();
-  const allowed = new URLSearchParams(location.search).get("key") === "anywhere";
   const [form, setForm] = useState(BLANK_FORM);
   const [showOptional, setShowOptional] = useState(false);
   const [status, setStatus] = useState("idle"); // idle | loading | done | error
@@ -25,8 +24,6 @@ export default function Anywhere() {
   // what it assumed even if the form is edited afterwards.
   const [planStartingFrom, setPlanStartingFrom] = useState("");
   const [error, setError] = useState(null);
-
-  if (!allowed) return <PageNotFound />;
 
   const update = (patch) => setForm((f) => ({ ...f, ...patch }));
   const days = Number(form.days);
@@ -46,6 +43,7 @@ export default function Anywhere() {
         startingFrom,
         month: form.month === "" ? null : Number(form.month),
         travellers: form.travellers.trim(),
+        needs: form.needs.trim(),
       });
       const data = response?.data ?? {};
       if (!data.plan) throw new Error(data.error || "The AI didn't send back a plan.");
