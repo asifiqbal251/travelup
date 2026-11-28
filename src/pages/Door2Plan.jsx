@@ -2101,22 +2101,22 @@ export default function Door2Plan() {
 
   // ── Edit handlers ──────────────────────────────────────────────────────────
 
+  // Muse round 2: "Swapped" fired even when the day came back identical, so the day's
+  // blocks are compared as handleMakeLighter does, and a refusal's block id never shows.
   function handleSwap(blockId) {
-    if (blockedCommand()) return;
+    if (blockedCommand() || !activeTrip) return;
     const t = activeTrip;
-    if (!t) return;
-    const result = swapActivity(t, blockId);
-    if (result.ok) {
-      setEditTrip(result.trip);
-      setBlockErrors((e) => {
-        const next = { ...e };
-        delete next[blockId];
-        return next;
-      });
-      showToast("Swapped");
-    } else {
-      setBlockErrors((e) => ({ ...e, [blockId]: result.message }));
+    const before = t.days.find((d) => d.blocks.some((b) => b.id === blockId));
+    const r = swapActivity(t, blockId);
+    if (!r.ok) {
+      console.warn(`Door2Plan: swap refused (${r.reason}): ${r.message}`);
+      setBlockErrors((e) => ({ ...e, [blockId]: r.reason === "content_not_eligible" ? "There's no different option for this day yet." : r.message }));
+      return;
     }
+    const changed = JSON.stringify(before.blocks) !== JSON.stringify(r.trip.days.find((d) => d.dayNumber === before.dayNumber)?.blocks);
+    setBlockErrors((e) => { const next = { ...e }; delete next[blockId]; return next; });
+    setDayNotices((n) => { const next = { ...n }; if (changed) delete next[before.dayNumber]; else next[before.dayNumber] = "There's no different option for this day yet."; return next; });
+    if (changed) { setEditTrip(r.trip); showToast("Swapped"); }
   }
 
   function handleMakeLighter(dayNumber) {
