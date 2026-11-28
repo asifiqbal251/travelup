@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import { build } from 'esbuild';
-import { clearStorage, resetLocation, teardown, window } from './helpers/domHarness.js';
+import { IN_PROGRESS_KEY, clearInProgressDraft, clearStorage, resetLocation, teardown, window } from './helpers/domHarness.js';
 import { setDays } from './helpers/f5Flows.js';
 
 after(teardown);
@@ -107,11 +107,15 @@ const spec = (id, totalDays, extra = {}) => ({
 });
 const builtTrip = (id, totalDays) => P.buildFilledTrip(spec(id, totalDays), P.PILOT_DATA, { reviewPolicy: 'allow_drafts' });
 
-/** A page load at `path`: a brand-new page instance. Storage is cleared unless kept. */
+/** A page load at `path`: a brand-new page instance. Storage is cleared unless kept.
+ *  When the saved trips are kept, the in-progress draft is still dropped: the page
+ *  now reopens that draft across a reload, and these flows are about what a NEW visit
+ *  does with the saved trips. */
 function open({ path = '/plan', keepStorage = false } = {}) {
   cleanup();
   resetLocation(path);
   if (!keepStorage) clearStorage();
+  else clearInProgressDraft();
   planner.calls.length = 0;
   planner.next = null;
   planner.around = null;
@@ -251,12 +255,20 @@ test('#15: "Send feedback" is present on every view and opens an email to the pr
   assert.equal(screen.getAllByRole('link', { name: FEEDBACK_TEXT }).length, 1);
 });
 
-test('#16 (source check only): /find still routes to the classic planner and /plan to this page', () => {
+test('#16 (source check only): /find still routes to the classic planner and /plan to this page behind the invited gate', () => {
   // The classic planner needs the Base44 client and cannot be mounted in this
   // harness, so this reads the router. It is not a rendered check of /find.
+  //
+  // The old assertion recorded the 8 October public-button switch, which put /plan
+  // in front of every visitor. That was reversed on 28 November to keep unreviewed
+  // Door 2 content out of the public beta: /plan is invited testing only now, and the
+  // gate sits on the route so the page is never mounted for a visitor who can't pass.
   const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
   assert.match(app, /<Route path="\/find" element=\{<DoorB \/>\} \/>/);
-  assert.match(app, /<Route path="\/plan" element=\{<Door2Plan \/>\} \/>/);
+  assert.match(
+    app,
+    /<Route path="\/plan" element=\{<PlannerAccessGate>\s*<Door2Plan \/>\s*<\/PlannerAccessGate>\} \/>/
+  );
 });
 
 // ── Wording, as rendered ─────────────────────────────────────────────────────
@@ -647,7 +659,13 @@ test('#9: a reload never infers the confirmation', async () => {
   await refineAndApply(user);
   assert.ok(dialog());
   assert.equal(planner.calls.length, 0);
-  assert.equal(JSON.stringify(Object.keys(window.localStorage)), JSON.stringify([KEY]), 'nothing about the answer is stored');
+  // Two keys and no third: the saved trips, plus the in-progress draft the page keeps
+  // so a reload doesn't throw the trip away. The departure answer is in neither.
+  assert.equal(
+    JSON.stringify(Object.keys(window.localStorage).sort()),
+    JSON.stringify([KEY, IN_PROGRESS_KEY].sort()),
+    'nothing about the answer is stored'
+  );
 });
 
 // ── A restored trip from another origin ──────────────────────────────────────

@@ -1,6 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { confirmDepartureOnReopenedTrip, loadDoor2PlanModule, mountDoor2Plan, mountAndBuildViaIntake, mountWithBuiltTrip, resetLocation, teardown } from './helpers/domHarness.js';
+import { clearInProgressDraft, confirmDepartureOnReopenedTrip, loadDoor2PlanModule, mountDoor2Plan, mountAndBuildViaIntake, mountWithBuiltTrip, resetLocation, teardown } from './helpers/domHarness.js';
 import { chooseCoreRoute, setDays, withGapCatalogue } from './helpers/f5Flows.js';
 import { japanSpec, savedTrip } from './helpers/dayTrips.js';
 const M = await loadDoor2PlanModule();
@@ -82,7 +82,9 @@ test('F5 automatic refinement can rerank; saving/reloading establishes a conserv
   const before=localStorage.getItem('door2_drafts_v1');
   assert.ok(before, 'a real saved envelope exists before reload');
   const text=screen.getByText('Your trip at a glance').closest('div').textContent;
-  cleanup(); resetLocation();
+  // The saved trip is reopened through "Continue", so the working draft the page keeps
+  // across a reload is dropped first; the saved list is untouched.
+  cleanup(); clearInProgressDraft(); resetLocation();
   render(M.React.createElement(M.MemoryRouter,{initialEntries:['/plan?key=door2']},M.React.createElement(M.Door2Plan)));
   const next=userEvent.setup(); await next.click(await screen.findByText('Continue'));
   assert.equal(screen.getByText('Your trip at a glance').closest('div').textContent,text);

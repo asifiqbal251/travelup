@@ -5,17 +5,23 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-// Direction B Stage 3 — the three public "I know where I'm going" entry links open the
-// new planner, and everything that lets a traveller reach the classic planner is
-// untouched. Build brief B Stage 3, revision 4 (approved), sections 5 and 5.1.
+// The three public "I know where I'm going" entry links open the CLASSIC planner.
+//
+// Direction B Stage 3 originally sent these links to the new Door 2 planner at /plan,
+// and these tests recorded that. The switch was reversed on 28 November, for the public
+// beta: Door 2 is invited testing only, so no public entry point may lead to it, and
+// these three links open the classic planner at /find instead. Every test below states
+// which decision it records.
 //
 // These are SOURCE-STRUCTURE checks. They do not establish that a click navigates:
 // that is what the rendered acceptance examples (brief section 6) and the hosted
 // checks (section 7.2) are for, and a pass here never substitutes for either.
 //
 // Two kinds of test live here, and they are mutated differently (brief section 5.1):
-//   T1, T2, T5  CHANGE at this commit — they must fail against the unchanged base.
-//   T3, T4      PRESERVE existing behaviour — they pass before and after.
+//   T1, T2, T5  rewritten for the 28 November reversal — the entry links go to /find
+//               and nothing public links to /plan.
+//   T3          records the gate: /plan is reachable only through PlannerAccessGate.
+//   T4          PRESERVED — the new planner can still hand a traveller to the classic one.
 //
 // Each test identifies the ONE link it is about by the words a traveller reads on it,
 // then asserts that link's own target. An earlier version counted targets across a
@@ -105,12 +111,16 @@ function theLinkReading(relative, label) {
 // ------------------------------------------------- T1: the intended buttons, by their words
 
 for (const page of BUTTON_PAGES) {
-  test(`T1: the ${page.label} entry button — the one reading "${ENTRY_LABEL}" — opens the new planner`, () => {
+  test(`T1: the ${page.label} entry button — the one reading "${ENTRY_LABEL}" — opens the classic planner`, () => {
+    // This assertion used to require the new planner at /plan: it recorded the
+    // 8 October public-button switch. That switch was reversed on 28 November, to keep
+    // unreviewed Door 2 content out of the public beta, so the public button opens the
+    // classic planner at /find instead.
     const link = theLinkReading(page.path, ENTRY_LABEL);
     assert.equal(
       link.target,
-      PLANNER_PATH,
-      `the entry button must navigate to a literal "${PLANNER_PATH}"; its target is ${JSON.stringify(link.target)} ` +
+      CLASSIC_PATH,
+      `the entry button must navigate to a literal "${CLASSIC_PATH}"; its target is ${JSON.stringify(link.target)} ` +
         '(a computed target reads as null here and fails on purpose)'
     );
   });
@@ -126,34 +136,48 @@ for (const page of BUTTON_PAGES) {
   });
 }
 
-test('T1: the questionnaire first-question shortcut opens the new planner', () => {
+test('T1: the questionnaire first-question shortcut opens the classic planner', () => {
+  // Reversed with the entry buttons on 28 November (see T1 above): the old assertion
+  // required /plan, recording the 8 October public-button switch, and the shortcut now
+  // opens the classic planner so the public beta never reaches Door 2.
   const link = theLinkReading(QUESTION_VIEW, SHORTCUT_TEXT);
-  assert.equal(link.target, PLANNER_PATH, `the shortcut must navigate to a literal "${PLANNER_PATH}"`);
+  assert.equal(link.target, CLASSIC_PATH, `the shortcut must navigate to a literal "${CLASSIC_PATH}"`);
 });
 
-// ------------------------------------------------- T2: no entry link left on the old path
+// ------------------------------------------------- T2: no public link left on the invited path
 
 for (const entry of [{ label: 'landing page', path: LANDING }, { label: 'hero slideshow', path: SLIDESHOW }, { label: 'questionnaire', path: QUESTION_VIEW }]) {
-  test(`T2: the ${entry.label} file routes no link to the classic planner`, () => {
+  test(`T2: the ${entry.label} file routes no link to the invited-only planner`, () => {
+    // This assertion used to require the opposite — no link to /find — and so recorded
+    // the 8 October public-button switch. It was reversed on 28 November, to keep
+    // unreviewed Door 2 content out of the public beta: nothing public may lead to /plan.
     const targets = routerLinks(parse(entry.path)).map((l) => l.target);
     assert.equal(
-      targets.includes(CLASSIC_PATH),
+      targets.includes(PLANNER_PATH),
       false,
-      `${entry.path} must not route any link to the classic planner; targets: ${JSON.stringify(targets)}`
+      `${entry.path} must not route any link to the invited-only planner; targets: ${JSON.stringify(targets)}`
     );
   });
 }
 
 // ------------------------------------------------- T3: PRESERVED — the classic route
 
-test('T3 (preservation): the classic planner route still exists and still renders the classic page', () => {
+test('T3: the classic planner route still exists, and /plan is reachable only through the invited gate', () => {
   const app = read(join('src', 'App.jsx'));
   assert.match(
     app,
     /<Route\s+path="\/find"\s+element=\{<DoorB\s*\/>\}\s*\/>/,
     'src/App.jsx must still route the classic path to the classic page, so bookmarks and old links keep working'
   );
-  assert.match(app, /<Route\s+path="\/plan"\s+element=\{<Door2Plan\s*\/>\}\s*\/>/);
+  // The old assertion here required a bare /plan route, recording the 8 October
+  // public-button switch. It was reversed on 28 November, to keep unreviewed Door 2
+  // content out of the public beta: the gate sits on the route, so the planner is
+  // never even mounted for a visitor who doesn't pass.
+  assert.match(
+    app,
+    /<Route\s+path="\/plan"\s+element=\{<PlannerAccessGate>\s*<Door2Plan\s*\/>\s*<\/PlannerAccessGate>\}\s*\/>/,
+    'src/App.jsx must route /plan through PlannerAccessGate, wrapping the Door 2 page'
+  );
 });
 
 // ------------------------------------------------- T4: PRESERVED — the two escape routes
@@ -177,9 +201,13 @@ test('T4 (preservation): the handoff constant still points at the classic planne
 // ------------------------------------------------- T5: the exact words on the shortcut
 
 test('T5: the questionnaire shortcut reads exactly the owner-approved wording', () => {
+  // The wording is unchanged; only the target moved. This looked for the one link to
+  // /plan, which recorded the 8 October public-button switch, and it was reversed on
+  // 28 November to keep unreviewed Door 2 content out of the public beta: the shortcut
+  // now opens the classic planner, so the one link it finds is the one to /find.
   const links = routerLinks(parse(QUESTION_VIEW));
-  const toPlanner = links.filter((l) => l.target === PLANNER_PATH);
-  assert.equal(toPlanner.length, 1, `expected one shortcut link to the planner, found ${toPlanner.length}`);
+  const toPlanner = links.filter((l) => l.target === CLASSIC_PATH);
+  assert.equal(toPlanner.length, 1, `expected one shortcut link to the classic planner, found ${toPlanner.length}`);
 
   // Equality, not inclusion. "Go to the planner → choose dates" contains the approved
   // phrase and must still fail; so must the phrase surviving only inside a comment,

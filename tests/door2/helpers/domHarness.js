@@ -141,6 +141,24 @@ export function clearStorage() {
   window.localStorage.clear();
 }
 
+/** The in-progress trip's own storage key (src/lib/plannerDraft.js). The page
+ * keeps it across a reload so a plain refresh no longer throws the trip away. */
+export const IN_PROGRESS_KEY = 'wherenova_plan_in_progress_v1';
+
+/**
+ * Drop the in-progress working draft, keeping the saved trips untouched.
+ *
+ * Since the page keeps the trip on screen across a reload, a remount over the
+ * same storage reopens THAT trip directly and the "My saved trips" list is never
+ * shown. Flows that reopen a SAVED trip through "Continue" therefore begin from
+ * the one state in which the list is reachable: a visit with no working draft
+ * (a traveller who started a new trip, or a browser whose draft is gone). It
+ * changes nothing about the saved trips, which stay exactly as saved.
+ */
+export function clearInProgressDraft() {
+  window.localStorage.removeItem(IN_PROGRESS_KEY);
+}
+
 export { window };
 
 /** Register with node:test's `after` in every flow*.test.js file: unmounts

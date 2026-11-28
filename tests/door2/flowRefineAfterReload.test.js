@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { rmSync } from 'node:fs';
 import { buildSync } from 'esbuild';
-import { confirmDepartureOnReopenedTrip, loadDoor2PlanModule, mountAndBuildViaIntake, resetLocation, teardown } from './helpers/domHarness.js';
+import { clearInProgressDraft, confirmDepartureOnReopenedTrip, loadDoor2PlanModule, mountAndBuildViaIntake, resetLocation, teardown } from './helpers/domHarness.js';
 import { addDayTrip, savedTrip } from './helpers/dayTrips.js';
 
 const M = await loadDoor2PlanModule();
@@ -41,9 +41,13 @@ buildSync({
 const { Page } = await import(outfile);
 rmSync(outfile);
 
-/** A page reload: a brand-new page instance (fresh form state) over the SAME localStorage. */
+/** A page reload: a brand-new page instance (fresh form state) over the SAME
+ *  saved trips. The working draft is dropped first: the page keeps that draft
+ *  across a reload now, so keeping it here would reopen the draft itself and this
+ *  flow would never reach the saved trip it is about. */
 async function reloadAndContinue() {
   cleanup();
+  clearInProgressDraft();
   resetLocation('/plan?key=door2');
   render(M.React.createElement(M.MemoryRouter, { initialEntries: ['/plan?key=door2'] }, M.React.createElement(M.Door2Plan)));
   const user = userEvent.setup();
