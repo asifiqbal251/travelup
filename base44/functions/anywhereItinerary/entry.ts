@@ -56,7 +56,7 @@ const RESPONSE_SCHEMA = {
   required: ['tripTitle', 'country', 'stops', 'days', 'gettingAround', 'seasonNote'],
 };
 
-function buildPrompt(place, days, month, travellers, startingFrom) {
+function buildPrompt(place, days, month, travellers, startingFrom, needs) {
   const when = month ? ` in ${MONTH_NAMES[month - 1]}` : '';
   const who = travellers ? ` The traveller describes their group as "${travellers}".` : '';
   // A real trip spends time getting there and back. With no starting point the
@@ -75,6 +75,7 @@ function buildPrompt(place, days, month, travellers, startingFrom) {
     'Rules:',
     `- "days" must contain exactly ${days} entries, numbered 1 to ${days}, no gaps and no repeats.`,
     `- "stops" lists the places the traveller sleeps in, in order. The nights must add up to exactly ${days - 1}: a ${days}-day trip has ${days - 1} nights.`,
+    ...requirements,
     ...journey,
     '- One place per day. Each summary is one or two sentences naming concrete things to do there.',
     '- "gettingAround" is one or two sentences on local transport.',
@@ -143,6 +144,7 @@ export default async function (req) {
       );
     }
 
+    const needs = typeof body.needs === 'string' ? body.needs.trim().slice(0, 300) : '';
     const startingFrom = typeof body.startingFrom === 'string' ? body.startingFrom.trim() : '';
     if (startingFrom.length > MAX_STARTING_FROM) {
       return Response.json(
@@ -166,7 +168,7 @@ export default async function (req) {
       return Response.json({ error: 'Sign in to use the Anywhere experiment.' }, { status: 401 });
     }
 
-    const prompt = buildPrompt(place, days, month, travellers, startingFrom);
+    const prompt = buildPrompt(place, days, month, travellers, startingFrom, needs);
 
     // One retry, then give up: a second bad answer is a real result, not something to patch.
     for (let attempt = 1; attempt <= 2; attempt += 1) {
