@@ -6,7 +6,7 @@ const MONTH_OPTIONS = [
 const fieldClass =
   "w-full border border-slate-600 rounded-lg px-4 py-3 text-sm bg-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal";
 
-/** Two required answers, two optional ones tucked away behind a toggle. */
+/** Two required answers plus a starting point, and two more optional ones behind a toggle. */
 export default function AnywhereForm({ form, onChange, showOptional, onToggleOptional, onSubmit, canSubmit, loading }) {
   return (
     <form
@@ -44,6 +44,21 @@ export default function AnywhereForm({ form, onChange, showOptional, onToggleOpt
           className={fieldClass}
         />
         <span className="block text-xs text-slate-500">Between 3 and 30.</span>
+      </label>
+
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-slate-400">Where are you starting from?</span>
+        <input
+          type="text"
+          value={form.startingFrom}
+          onChange={(e) => onChange({ startingFrom: e.target.value })}
+          maxLength={80}
+          placeholder="e.g. Vancouver"
+          className={fieldClass}
+        />
+        <span className="block text-xs text-slate-500">
+          Optional. The first and last days become travel days. Leave blank if you&apos;re already there.
+        </span>
       </label>
 
       <div className="space-y-3">

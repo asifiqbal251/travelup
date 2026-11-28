@@ -4,13 +4,14 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 // AI. Nothing is stored. The plan is checked for internal consistency before it is
 // returned, and a plan that fails the checks is refused rather than repaired.
 //
-// The endpoint is called from the key-gated /anywhere experiment page, which has no
-// sign-in, so this uses the service-role Core integration and validates its own input.
+// The endpoint is called from the key-gated /anywhere experiment page, so it validates
+// its own input and requires a signed-in caller before spending any AI credits.
 
 const MIN_DAYS = 3;
 const MAX_DAYS = 30;
 const MAX_PLACE = 80;
 const MAX_TRAVELLERS = 40;
+const MAX_STARTING_FROM = 80;
 
 const FAILURE_MESSAGE =
   "The AI couldn't produce a consistent plan for that place and length. Try a different length.";
@@ -55,15 +56,26 @@ const RESPONSE_SCHEMA = {
   required: ['tripTitle', 'country', 'stops', 'days', 'gettingAround', 'seasonNote'],
 };
 
-function buildPrompt(place, days, month, travellers) {
+function buildPrompt(place, days, month, travellers, startingFrom) {
   const when = month ? ` in ${MONTH_NAMES[month - 1]}` : '';
   const who = travellers ? ` The traveller describes their group as "${travellers}".` : '';
+  // A real trip spends time getting there and back. With no starting point the
+  // traveller is assumed to be on the ground already, which is how it worked before.
+  const journey = startingFrom
+    ? [
+        `- The traveller starts from ${startingFrom}. Day 1 is an arrival day: allow for the journey and for getting to the first place, and keep the day light.`,
+        `- Day ${days} is a departure day: schedule nothing that cannot be done before leaving for ${startingFrom}, and keep the day light.`,
+        "- When a day is mostly travel, say so plainly in that day's summary.",
+      ]
+    : ['- The traveller is already at the destination when the trip starts: do not spend a day on arrival.'];
+
   return [
     `Write a realistic ${days}-day travel itinerary for ${place}${when}.${who}`,
     '',
     'Rules:',
     `- "days" must contain exactly ${days} entries, numbered 1 to ${days}, no gaps and no repeats.`,
-    `- "stops" lists the places the traveller sleeps in, in order. The nights must add up to ${days} or less.`,
+    `- "stops" lists the places the traveller sleeps in, in order. The nights must add up to exactly ${days - 1}: a ${days}-day trip has ${days - 1} nights.`,
+    ...journey,
     '- One place per day. Each summary is one or two sentences naming concrete things to do there.',
     '- "gettingAround" is one or two sentences on local transport.',
     '- "seasonNote" is one sentence on what the weather is usually like at that time of year.',
@@ -84,7 +96,7 @@ function planProblem(plan, days) {
     if (!Number.isInteger(stop?.nights) || stop.nights < 0) return 'stop nights are not whole nights';
   }
   const nightsTotal = stops.reduce((sum, stop) => sum + stop.nights, 0);
-  if (nightsTotal > days) return 'stops need more nights than the trip has';
+  if (nightsTotal !== days - 1) return 'stop nights do not match the length of the trip';
 
   const list = plan.days;
   if (!Array.isArray(list) || list.length !== days) return 'wrong number of days';
@@ -131,6 +143,14 @@ export default async function (req) {
       );
     }
 
+    const startingFrom = typeof body.startingFrom === 'string' ? body.startingFrom.trim() : '';
+    if (startingFrom.length > MAX_STARTING_FROM) {
+      return Response.json(
+        { error: `Keep the starting point to ${MAX_STARTING_FROM} characters or fewer.` },
+        { status: 400 },
+      );
+    }
+
     const base44 = createClientFromRequest(req);
 
     // Every call spends the workspace's AI credits, and the page's `key` gate is in
@@ -146,7 +166,7 @@ export default async function (req) {
       return Response.json({ error: 'Sign in to use the Anywhere experiment.' }, { status: 401 });
     }
 
-    const prompt = buildPrompt(place, days, month, travellers);
+    const prompt = buildPrompt(place, days, month, travellers, startingFrom);
 
     // One retry, then give up: a second bad answer is a real result, not something to patch.
     for (let attempt = 1; attempt <= 2; attempt += 1) {

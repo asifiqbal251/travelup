@@ -12,7 +12,7 @@ import AnywherePlan from "@/components/anywhere/AnywherePlan";
 const MIN_DAYS = 3;
 const MAX_DAYS = 30;
 
-const BLANK_FORM = { place: "", days: 7, month: "", travellers: "" };
+const BLANK_FORM = { place: "", days: 7, startingFrom: "", month: "", travellers: "" };
 
 export default function Anywhere() {
   const location = useLocation();
@@ -21,6 +21,9 @@ export default function Anywhere() {
   const [showOptional, setShowOptional] = useState(false);
   const [status, setStatus] = useState("idle"); // idle | loading | done | error
   const [plan, setPlan] = useState(null);
+  // The starting point the plan on screen was written for, so the header keeps showing
+  // what it assumed even if the form is edited afterwards.
+  const [planStartingFrom, setPlanStartingFrom] = useState("");
   const [error, setError] = useState(null);
 
   if (!allowed) return <PageNotFound />;
@@ -36,15 +39,18 @@ export default function Anywhere() {
     setError(null);
     setPlan(null);
     try {
+      const startingFrom = form.startingFrom.trim();
       const response = await base44.functions.invoke("anywhereItinerary", {
         place: form.place.trim(),
         days,
+        startingFrom,
         month: form.month === "" ? null : Number(form.month),
         travellers: form.travellers.trim(),
       });
       const data = response?.data ?? {};
       if (!data.plan) throw new Error(data.error || "The AI didn't send back a plan.");
       setPlan(data.plan);
+      setPlanStartingFrom(startingFrom);
       setStatus("done");
     } catch (err) {
       setError(err?.response?.data?.error || err?.message || "Something went wrong.");
@@ -85,7 +91,7 @@ export default function Anywhere() {
           </div>
         )}
 
-        {status === "done" && plan && <AnywherePlan plan={plan} />}
+        {status === "done" && plan && <AnywherePlan plan={plan} startingFrom={planStartingFrom} />}
       </div>
     </div>
   );

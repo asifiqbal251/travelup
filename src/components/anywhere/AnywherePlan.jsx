@@ -7,7 +7,11 @@ function nightsLabel(n) {
 }
 
 /** The AI's plan, drawn in the same visual language as the trip pages. */
-export default function AnywherePlan({ plan }) {
+export default function AnywherePlan({ plan, startingFrom }) {
+  // Counted from the plan itself, never taken from the model's own words.
+  const totalNights = plan.stops.reduce((sum, stop) => sum + stop.nights, 0);
+  const stopsLabel = `${plan.stops.length} stop${plan.stops.length === 1 ? "" : "s"}`;
+
   return (
     <div className="space-y-4">
       <div role="note" className="rounded-xl bg-amber-950/40 border border-amber-700/60 p-4">
@@ -20,6 +24,9 @@ export default function AnywherePlan({ plan }) {
           <p className="text-xs text-slate-500">
             {plan.country} · {plan.days.length} days
           </p>
+          {startingFrom && (
+            <p className="text-xs text-slate-400 mt-0.5">Starting from {startingFrom}</p>
+          )}
         </div>
         <div className="pt-1 border-t border-slate-700 space-y-1">
           <p className="text-xs font-medium text-slate-400 uppercase tracking-wide pt-3">Stops</p>
@@ -36,6 +43,9 @@ export default function AnywherePlan({ plan }) {
               </div>
             </div>
           ))}
+          <p className="text-xs text-slate-500 pt-2">
+            {nightsLabel(totalNights)} across {stopsLabel}, for a {plan.days.length}-day trip.
+          </p>
         </div>
       </div>
 
