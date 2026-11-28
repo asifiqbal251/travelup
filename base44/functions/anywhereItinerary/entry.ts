@@ -69,6 +69,17 @@ function buildPrompt(place, days, month, travellers, startingFrom, needs) {
       ]
     : ['- The traveller is already at the destination when the trip starts: do not spend a day on arrival.'];
 
+  // What the traveller actually asked for: budget, mobility, children,
+  // interests, things to avoid. A plan that ignores these is wrong even when
+  // every place in it is real, so the model is told to honour them and to say
+  // plainly when it cannot, rather than quietly dropping one.
+  const requirements = needs
+    ? [
+        `- The traveller said this matters to them: "${needs}". Every day must respect it.`,
+        '- If something they asked for is not possible at this destination, in this season, or in this many days, say so in "seasonNote" rather than ignoring it or pretending otherwise.',
+      ]
+    : [];
+
   return [
     `Write a realistic ${days}-day travel itinerary for ${place}${when}.${who}`,
     '',
