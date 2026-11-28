@@ -2107,10 +2107,19 @@ export default function Door2Plan() {
     if (blockedCommand() || !activeTrip) return;
     const t = activeTrip;
     const before = t.days.find((d) => d.blocks.some((b) => b.id === blockId));
+    if (!before) return;
     const r = swapActivity(t, blockId);
     if (!r.ok) {
+      // The engine's reason is for the log, never for the traveller: it names the
+      // block (`op:pc_aguas:d0`), which Muse round 2 saw on screen in a red note.
       console.warn(`Door2Plan: swap refused (${r.reason}): ${r.message}`);
-      setBlockErrors((e) => ({ ...e, [blockId]: r.reason === "content_not_eligible" ? "There's no different option for this day yet." : r.message }));
+      setBlockErrors((e) => ({
+        ...e,
+        [blockId]:
+          r.reason === "content_not_eligible"
+            ? "There's no different option for this day yet."
+            : "This day can't be changed right now.",
+      }));
       return;
     }
     const changed = JSON.stringify(before.blocks) !== JSON.stringify(r.trip.days.find((d) => d.dayNumber === before.dayNumber)?.blocks);
