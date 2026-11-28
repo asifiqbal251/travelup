@@ -25,6 +25,8 @@ import { AlertCircle, Bookmark, BookmarkCheck } from "lucide-react";
 import { useAccountIdentity, saveTripToAccount, getAccountSavedTrips, updateTripSnapshotInAccount } from "@/lib/auth";
 import GuestUpgradeModal from "@/components/guest/GuestUpgradeModal";
 import GuestSaveBanner from "@/components/guest/GuestSaveBanner";
+import TripNameInput from "@/components/TripNameInput";
+import { autoTripName } from "@/lib/tripName";
 
 const QUOTA_MSG = "This browser is out of space for another saved trip. Delete an older saved trip and try again.";
 const GENERIC_MSG = "We couldn't save this itinerary in this browser. Check your browser storage settings and try again.";
@@ -55,9 +57,35 @@ export default function TripDetail() {
   // that needs updating on a re-save, and the account record id delete/
   // replace need.
   const [accountMatch, setAccountMatch] = useState(null);
+  // The name this trip is saved under. savedName is what an already-saved copy
+  // carries; nameInput is what the traveller has typed since (null until they do).
+  const [savedName, setSavedName] = useState(null);
+  const [nameInput, setNameInput] = useState(null);
   const [dupOpen, setDupOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+
+  // Whether this trip is already saved, and under what name. One definition for
+  // both the single- and multi-stop loads so they can't drift apart.
+  const readSavedCopy = async (fp) => {
+    if (isSignedIn) {
+      const res = await getAccountSavedTrips(identity);
+      if (res.ok) {
+        const match = res.trips.find((t) => t.fingerprint === fp) || null;
+        setAccountMatch(match);
+        setAlreadySaved(!!match);
+        setSavedName(match?.name || null);
+        return;
+      }
+      // Degrade gracefully: can't confirm account state, so fall back to
+      // whatever this device knows locally rather than blocking the save
+      // button or claiming falsely that nothing is saved.
+      setAccountMatch(null);
+    }
+    const local = findSavedTripByFingerprint(fp);
+    setAlreadySaved(!!local);
+    setSavedName(local?.name || null);
+  };
 
   useEffect(() => {
     const storedLegs = getMultiStopLegs();
@@ -83,19 +111,7 @@ export default function TripDetail() {
           setDest(dests[0]); // first destination provides display, image, packing
           const fp = tripFingerprint(p, storedLegs);
           setPackingState(seedActiveTripPacking(fp, dests[0].id));
-          if (isSignedIn) {
-            const res = await getAccountSavedTrips(identity);
-            if (res.ok) {
-              const match = res.trips.find((t) => t.fingerprint === fp) || null;
-              setAccountMatch(match);
-              setAlreadySaved(!!match);
-            } else {
-              setAccountMatch(null);
-              setAlreadySaved(!!findSavedTripByFingerprint(fp));
-            }
-          } else {
-            setAlreadySaved(!!findSavedTripByFingerprint(fp));
-          }
+          await readSavedCopy(fp);
           setLoading(false);
         })
         .catch(() => { navigate("/results"); });
@@ -108,22 +124,7 @@ export default function TripDetail() {
         setDest(d);
         const fp = tripFingerprint(p, d.id);
         setPackingState(seedActiveTripPacking(fp, d.id));
-        if (isSignedIn) {
-          const res = await getAccountSavedTrips(identity);
-          if (res.ok) {
-            const match = res.trips.find((t) => t.fingerprint === fp) || null;
-            setAccountMatch(match);
-            setAlreadySaved(!!match);
-          } else {
-            // Degrade gracefully: can't confirm account state, so fall back
-            // to whatever this device knows locally rather than blocking
-            // the save button or claiming falsely that nothing is saved.
-            setAccountMatch(null);
-            setAlreadySaved(!!findSavedTripByFingerprint(fp));
-          }
-        } else {
-          setAlreadySaved(!!findSavedTripByFingerprint(fp));
-        }
+        await readSavedCopy(fp);
         setLoading(false);
       })
       .catch(() => { navigate("/results"); });
@@ -190,6 +191,18 @@ export default function TripDetail() {
   const fingerprint = plannedMultiStop
     ? tripFingerprint(prefs, snapshotLegs)
     : tripFingerprint(prefs, dest.id);
+
+  // The name this trip is saved under: what the traveller has typed, otherwise the
+  // name of the copy they already saved, otherwise the suggestion from the trip
+  // itself ("Peru · 12 days"). Optional throughout — an empty name falls back to
+  // the suggestion and never blocks a save.
+  const suggestedName = autoTripName({
+    destination: { name: display.name, country: display.country },
+    preferences: prefs,
+    legs: shownLegs,
+    itinerary,
+  });
+  const nameValue = nameInput ?? savedName ?? suggestedName;
 
   const persistPacking = (next) => {
     setPackingState(next);
@@ -263,7 +276,7 @@ export default function TripDetail() {
   const saveNewAccountTrip = async () => {
     const snapshot = buildTripSnapshot({
       dest: tripDest, prefs, fingerprint, itinerary, packingGroups, packingState, travelFit, score,
-      legs: shownLegs || undefined,
+      legs: shownLegs || undefined, name: nameValue,
     });
     const res = await saveTripToAccount(identity, snapshot);
     if (res.ok) {
@@ -301,7 +314,7 @@ export default function TripDetail() {
     if (getSavedTripCount() >= GUEST_TRIP_LIMIT) {
       const snapshot = buildTripSnapshot({
         dest: tripDest, prefs, fingerprint, itinerary, packingGroups, packingState, travelFit, score,
-        legs: shownLegs || undefined,
+        legs: shownLegs || undefined, name: nameValue,
       });
       setPendingTripSnapshot(snapshot);
       setUpgradeOpen(true);
@@ -313,7 +326,7 @@ export default function TripDetail() {
     }
     const snapshot = buildTripSnapshot({
       dest: tripDest, prefs, fingerprint, itinerary, packingGroups, packingState, travelFit, score,
-      legs: shownLegs || undefined,
+      legs: shownLegs || undefined, name: nameValue,
     });
     reportSaveResult(saveNewTrip(snapshot));
   };
@@ -325,7 +338,7 @@ export default function TripDetail() {
       const snapshot = buildTripSnapshot({
         dest: tripDest, prefs, fingerprint, itinerary, packingGroups, packingState, travelFit, score,
         existingId: accountMatch.id, existingSavedAt: accountMatch.savedAt,
-        legs: shownLegs || undefined,
+        legs: shownLegs || undefined, name: nameValue,
       });
       const res = await updateTripSnapshotInAccount(accountMatch.accountRecordId, snapshot);
       if (res.ok) {
@@ -342,7 +355,7 @@ export default function TripDetail() {
     const snapshot = buildTripSnapshot({
       dest: tripDest, prefs, fingerprint, itinerary, packingGroups, packingState, travelFit, score,
       existingId: existing.id, existingSavedAt: existing.savedAt,
-      legs: shownLegs || undefined,
+      legs: shownLegs || undefined, name: nameValue,
     });
     reportSaveResult(replaceSavedTrip(existing.id, snapshot));
   };
@@ -366,7 +379,13 @@ export default function TripDetail() {
           that side effect. Found live-testing the jump-nav sticky pills. */}
       <div className="relative -mt-6 sm:-mt-8 rounded-t-[28px] sm:rounded-t-[32px] bg-wn-page-l overflow-clip">
         <div className="max-w-3xl mx-auto px-4 pt-8 pb-8">
-          <div className="mb-6">
+          <div className="mb-6 space-y-3">
+            <TripNameInput
+              id="trip-name"
+              value={nameValue}
+              placeholder={suggestedName}
+              onChange={setNameInput}
+            />
             <Button
               onClick={doSave}
               variant={alreadySaved ? "outline" : "default"}

@@ -1,3 +1,7 @@
+// Relative, not the @/ alias: this module is also loaded directly by the Node
+// test harness, which resolves relative specifiers only.
+import { cleanTripName } from "./tripName.js";
+
 // Browser-only storage for TravelUp. No questionnaire data is sent to any server.
 const KEY = "travelup_state_v1";
 
@@ -424,6 +428,23 @@ export function updateSavedTripPacking(id, packing) {
   return res.ok ? { ok: true, value: updated } : res;
 }
 
+// Rename a saved trip in place, leaving the rest of its snapshot untouched.
+// The name is optional: an empty one clears it, so the trip falls back to its
+// automatic name. Bumps updatedAt like any other edit.
+export function renameSavedTrip(id, name) {
+  const s = loadState();
+  const arr = rawSavedTrips(s).filter(isValidSavedTrip);
+  const idx = arr.findIndex((t) => t.id === id);
+  if (idx < 0) return { ok: false, reason: "invalid" };
+  const cleaned = cleanTripName(name);
+  const updated = { ...arr[idx], updatedAt: new Date().toISOString() };
+  if (cleaned) updated.name = cleaned;
+  else delete updated.name;
+  s.savedTrips = [updated, ...arr.filter((t) => t.id !== id)];
+  const res = persistState(s);
+  return res.ok ? { ok: true, value: updated } : res;
+}
+
 export function deleteSavedTrip(id) {
   const s = loadState();
   const arr = rawSavedTrips(s).filter(isValidSavedTrip);
@@ -447,15 +468,20 @@ export function deleteSavedTrip(id) {
 // calls is completely unchanged.
 export function buildTripSnapshot({
   dest, prefs, fingerprint, itinerary, packingGroups, packingState, travelFit,
-  score, existingId, existingSavedAt, legs
+  score, existingId, existingSavedAt, legs, name
 }) {
   const now = new Date().toISOString();
   const id = existingId || genId();
+  const cleanedName = cleanTripName(name);
   return {
     schemaVersion: 1,
     id,
     savedAt: existingSavedAt || now,
     updatedAt: now,
+    // The traveller's own name for this trip, when they gave one. Optional and
+    // additive: a snapshot without it (every trip saved before names existed)
+    // still validates, and readers fall back to the automatic name.
+    ...(cleanedName ? { name: cleanedName } : {}),
     fingerprint,
     // Travel Fit final score (0-100) at save time, for the ring badge on the
     // Saved Trips card. Optional: trips saved before this field existed

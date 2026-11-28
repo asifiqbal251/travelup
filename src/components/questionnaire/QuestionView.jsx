@@ -64,7 +64,7 @@ export default function QuestionView({
               <p className="mt-5 text-[13px] text-wn-text-3">
                 Already know where you're going?{" "}
                 <Link
-                  to="/plan"
+                  to="/find"
                   className="text-wn-text-2 underline underline-offset-2 hover:text-wn-text focus:outline-none focus-visible:ring-2 focus-visible:ring-wn-cyan rounded"
                 >
                   Go to the planner →

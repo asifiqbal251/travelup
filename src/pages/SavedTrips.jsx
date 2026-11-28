@@ -7,6 +7,7 @@ import {
   AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel
 } from "@/components/ui/alert-dialog";
 import { getSavedTrips, deleteSavedTrip } from "@/lib/storage";
+import { resolveTripName } from "@/lib/tripName";
 import { TRAVEL_FALLBACK_IMAGE } from "@/lib/fallbackImage";
 import TravelFitRing from "@/components/TravelFitRing";
 import { Trash2, Plane, ArrowRight, AlertTriangle } from "lucide-react";
@@ -194,7 +195,7 @@ export default function SavedTrips() {
             >
               <Link
                 to={`/saved-trips/${t.id}`}
-                aria-label={`Open saved trip to ${d.name || "destination"}`}
+                aria-label={`Open saved trip: ${resolveTripName(t)}`}
                 className="block"
               >
                 <span className="relative block w-full aspect-[4/5] overflow-hidden bg-card">
@@ -225,7 +226,7 @@ export default function SavedTrips() {
                     </span>
                   )}
                   <span className="absolute inset-x-0 bottom-0 p-5 text-on-dark">
-                    <span className="block font-display text-xl font-bold leading-tight">{d.name}</span>
+                    <span className="block font-display text-xl font-bold leading-tight">{resolveTripName(t)}</span>
                     <span className="block text-sm text-on-dark/85 mt-1">
                       {flagForCountry(d.country) && <span aria-hidden="true">{flagForCountry(d.country)} </span>}
                       {d.country} · From {(t.preferences && t.preferences.departureCity) || "home"} · {t.preferences && t.preferences.travelDays}-day trip
@@ -247,7 +248,7 @@ export default function SavedTrips() {
               <button
                 onClick={() => setDeleteId(t.id)}
                 className="glass-badge absolute top-3 right-3 h-11 w-11 grid place-items-center rounded-full text-on-dark hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-dark"
-                aria-label={`Delete saved trip to ${d.name}`}
+                aria-label={`Delete saved trip: ${resolveTripName(t)}`}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -262,7 +263,7 @@ export default function SavedTrips() {
             <AlertDialogTitle>Delete this saved trip?</AlertDialogTitle>
             <AlertDialogDescription>
               {tripToDelete
-                ? `"${tripToDelete.destination.name}" will be removed from your saved trips. This cannot be undone.`
+                ? `"${resolveTripName(tripToDelete)}" will be removed from your saved trips. This cannot be undone.`
                 : "This saved trip will be removed. This cannot be undone."}
             </AlertDialogDescription>
           </AlertDialogHeader>

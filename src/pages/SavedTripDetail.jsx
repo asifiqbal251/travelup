@@ -6,8 +6,10 @@ import {
   AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel
 } from "@/components/ui/alert-dialog";
 import {
-  getSavedTrip, updateSavedTripPacking, deleteSavedTrip, normalizeDestinationDisplay
+  getSavedTrip, updateSavedTripPacking, deleteSavedTrip, normalizeDestinationDisplay, renameSavedTrip
 } from "@/lib/storage";
+import { resolveTripName, cleanTripName } from "@/lib/tripName";
+import TripNameField from "@/components/TripNameField";
 import { addCustomPackingItem, removeCustomPackingItem } from "@/lib/packingEdits";
 import TripView, { TripHeader } from "@/components/TripView";
 import { toast } from "@/components/ui/use-toast";
@@ -165,6 +167,31 @@ export default function SavedTripDetail() {
         : [...packingState.removedItemIds, id]
     });
   };
+  // Renaming writes only the name — the rest of the immutable snapshot is left
+  // exactly as saved. An empty name clears it, so the trip shows its automatic name.
+  const persistName = async (name) => {
+    const cleaned = cleanTripName(name);
+    if (trip.accountRecordId) {
+      const { accountRecordId, ...snapshot } = trip;
+      const updated = { ...snapshot, updatedAt: new Date().toISOString() };
+      if (cleaned) updated.name = cleaned;
+      else delete updated.name;
+      const res = await updateTripSnapshotInAccount(accountRecordId, updated);
+      if (res.ok) {
+        setTrip({ ...updated, accountRecordId });
+      } else {
+        toast({ title: "Couldn't rename", description: ACCOUNT_ERROR_MSG });
+      }
+      return;
+    }
+    const res = renameSavedTrip(trip.id, cleaned);
+    if (res.ok) {
+      setTrip(res.value);
+    } else {
+      toast({ title: "Couldn't rename", description: "Check your browser storage settings and try again." });
+    }
+  };
+
   const handleRestoreItem = (id) => {
     persistPacking({
       ...packingState,
@@ -197,12 +224,13 @@ export default function SavedTripDetail() {
           (hidden breaks position:sticky on every descendant, clip doesn't). */}
       <div className="relative -mt-6 sm:-mt-8 rounded-t-[28px] sm:rounded-t-[32px] bg-wn-page-l overflow-clip">
         <div className="max-w-3xl mx-auto px-4 pt-8 pb-8">
-          <div className="mb-6">
+          <div className="mb-6 space-y-3">
+            <TripNameField name={resolveTripName(trip)} onRename={persistName} />
             <Button
               variant="outline"
               onClick={() => setDeleteOpen(true)}
               className="min-h-11"
-              aria-label={isMultiStop ? "Delete saved multi-stop trip" : `Delete saved trip to ${trip.destination.name}`}
+              aria-label={`Delete saved trip: ${resolveTripName(trip)}`}
             >
               <Trash2 className="w-4 h-4 mr-2" /> Delete saved trip
             </Button>
@@ -233,7 +261,7 @@ export default function SavedTripDetail() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this saved trip?</AlertDialogTitle>
             <AlertDialogDescription>
-              {`"${trip.destination.name}" will be removed from your saved trips. This cannot be undone.`}
+              {`"${resolveTripName(trip)}" will be removed from your saved trips. This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

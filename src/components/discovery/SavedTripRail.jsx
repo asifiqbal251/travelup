@@ -3,6 +3,7 @@ import { Bookmark } from "lucide-react";
 import { Image } from "@/components/ui/image";
 import { TRAVEL_FALLBACK_IMAGE } from "@/lib/fallbackImage";
 import DestinationRail from "@/components/discovery/DestinationRail";
+import { resolveTripName } from "@/lib/tripName";
 import { DEST_CARD_WIDTH, DEST_CARD_ASPECT, DEST_TITLE_CLAMP } from "@/lib/destinationCard";
 
 // Saved-trip continuation rail using the same image-led visual language and the
@@ -22,7 +23,7 @@ function SavedTripCard({ trip }) {
   return (
     <Link
       to={`/saved-trips/${trip.id}`}
-      aria-label={`Continue saved trip to ${d.name || "destination"}`}
+      aria-label={`Continue saved trip: ${resolveTripName(trip)}`}
       className={`group block ${DEST_CARD_WIDTH} text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-dark focus-visible:ring-offset-2 focus-visible:ring-offset-cinema motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out motion-safe:hover:-translate-y-1 motion-safe:focus-visible:-translate-y-1`}
     >
       <span className={`relative block w-full ${DEST_CARD_ASPECT} overflow-hidden rounded-2xl bg-cinema/40`}>
@@ -46,7 +47,7 @@ function SavedTripCard({ trip }) {
         </span>
         <span className="absolute inset-x-0 bottom-0 p-4">
           <span className={`block font-display text-lg font-bold text-on-dark ${DEST_TITLE_CLAMP}`}>
-            {d.name || "Saved trip"}
+            {resolveTripName(trip)}
           </span>
           <span className="block text-sm text-on-dark/80 mt-1 line-clamp-1">
             From {(trip.preferences && trip.preferences.departureCity) || "home"} · {trip.preferences && trip.preferences.travelDays}-day trip

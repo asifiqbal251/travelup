@@ -1,8 +1,11 @@
 import { buildF6Trip } from '@/lib/door2/connectionBuild';
 import { newSessionId } from '@/lib/door2/sessionId';
-import { connectionDisplay, editEvidenceGuard, hasEvidence, inspectEvidence } from '@/lib/door2/connectionEvidence';
-import { createContext, useContext, useEffect, useRef, useState } from "react";
-const EvidenceTripContext = createContext(null);
+import { editEvidenceGuard, hasEvidence, inspectEvidence } from '@/lib/door2/connectionEvidence';
+import { useEffect, useRef, useState } from "react";
+import { EvidenceTripContext, PlaceSection } from "@/components/door2/DayPanels";
+import { modeLabel, nightsLabel, placeName } from "@/components/door2/labels";
+import DraftNameField from "@/components/door2/DraftNameField";
+import { clearInProgressTrip, readInProgressTrip, writeInProgressTrip } from "@/lib/plannerDraft";
 import { makeDayLighter, swapActivity, swapDays, swappableDays, undo } from "@/lib/door2/edit";
 import { PILOT_DATA } from "@/lib/door2/planner";
 import { PILOT_CONTENT } from "@/lib/door2/pilotContent";
@@ -76,16 +79,6 @@ const TRAVELLER_OPTIONS = [
 ];
 
 const MONTH_OPTIONS = MONTHS.map((name, i) => ({ value: i + 1, label: name }));
-
-const MODE_LABELS = {
-  flight_international: "flight",
-  flight_domestic: "flight",
-  train: "train",
-  road_private_transfer: "transfer",
-  coach_scheduled: "coach",
-  local_shuttle: "shuttle",
-  ferry: "ferry",
-};
 
 // The only origin this planner plans from. Stage 1 of direction B adds consent
 // around it, not an origin engine.
@@ -223,14 +216,6 @@ export const DISCARD_COPY = {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function placeName(id) {
-  return PILOT_PLACES[id]?.name ?? id ?? "—";
-}
-
-function nightsLabel(n) {
-  return `${n} night${n === 1 ? "" : "s"}`;
-}
-
 /** Explains, in the traveller's words, a day the itinerary folds away rather
  *  than giving it a card of its own (see isEmptyDay). Without this the header's
  *  day count and the number of cards on screen simply disagreed. */
@@ -242,10 +227,6 @@ function foldedDayNote(days) {
   return numbers.length === 1
     ? `${list} has no card of its own: you arrive after midnight, so it sits with the travel above it.`
     : `${list} have no cards of their own: you arrive after midnight, so they sit with the travel above them.`;
-}
-
-function modeLabel(mode) {
-  return MODE_LABELS[mode] ?? String(mode ?? "").replace(/_/g, " ");
 }
 
 function requiredPlacesForDestination(destinationValue) {
@@ -1043,193 +1024,6 @@ function TripAtAGlance({ trip, routeAlternatives, onChangeRoute, onOpenNightsShe
   );
 }
 
-// ── Results: day view ───────────────────────────────────────────────────────
-
-function ActivityLine({ block, onSwap }) {
-  const a = block.activity;
-  return (
-    <div className="space-y-1">
-      <p className="font-medium text-white text-sm">{a.title}</p>
-      <p className="text-sm text-slate-400">{a.summary}</p>
-      {a.foodNote && <p className="text-sm text-slate-500">{a.foodNote}</p>}
-      <button
-        type="button"
-        onClick={() => onSwap(block.id)}
-        className="text-xs text-teal hover:opacity-80 font-medium transition-opacity"
-      >
-        Swap
-      </button>
-    </div>
-  );
-}
-
-function BlockRow({ block, dayNumber, onSwap, blockError }) {
-  const evidenceTrip = useContext(EvidenceTripContext);
-  const display = block.type === 'travel' ? connectionDisplay(evidenceTrip, block) : { experiences: [] };
-  const displayPlace = id => (!display.readOnly && evidenceTrip?.evidence?.entries?.find(e => e.values.originSnapshot?.id === id)?.values.originSnapshot.name) || placeName(id);
-  const isGap = !!block.gap;
-  const isActivity = block.type === "activity" && !isGap;
-  const isTravel = block.type === "travel";
-
-  return (
-    <li className="py-3.5 border-b border-slate-700/70 last:border-0">
-      <div className="flex items-start gap-3">
-        <span className="font-mono text-xs text-slate-500 w-11 shrink-0 mt-0.5">
-          {block.startTime}
-        </span>
-        <div className="flex-1 min-w-0">
-          {isTravel && block.transport && (
-            <p className="text-sm text-slate-300">
-              <span className="capitalize">{modeLabel(block.transport.mode)}</span>
-              {" · "}
-              {displayPlace(block.transport.fromPlaceId)} → {displayPlace(block.transport.toPlaceId)}
-              {" · arrive "}
-              {block.transport.arriveTime}
-              {block.transport.arriveDayNumber && block.transport.arriveDayNumber !== dayNumber && (
-                <span className="text-slate-500"> (day {block.transport.arriveDayNumber})</span>
-              )}
-              {block.transport.overnight && (
-                <span className="text-slate-500"> · overnight</span>
-              )}
-            </p>
-          )}
-
-          {isTravel && display.estimated && <p className="text-xs text-amber-400">Estimated transport · approximate flight time; no timetable</p>}
-          {isTravel && display.experiences.map(x => <div key={x.id} className="text-sm text-slate-300"><p>{x.title}</p><p>{x.description}</p></div>)}
-          {display.error && <p role="alert">{display.error}</p>}
-          {isActivity && <ActivityLine block={block} onSwap={onSwap} />}
-
-          {isGap && (
-            <p className="text-sm text-amber-400">
-              Nothing curated for this slot yet in {placeName(block.placeId)}.
-            </p>
-          )}
-
-          {!isTravel && !isActivity && !isGap && (
-            <p className="text-sm text-slate-300">
-              {block.type === "arrive" ? "Arrive in " : "Free time in "}
-              {placeName(block.placeId)}
-            </p>
-          )}
-
-          {blockError && <p className="text-xs text-rose-400 mt-1">{blockError}</p>}
-        </div>
-      </div>
-    </li>
-  );
-}
-
-function DayMenu({ day, menuState, onSwapActivity, onMakeLighter, onSwapWithAnotherDay, onKeep }) {
-  if (menuState?.dayNumber !== day.dayNumber) return null;
-  const hasActivity = day.blocks.some((b) => b.type === "activity");
-  return (
-    <div className="absolute right-5 top-11 z-10 w-56 rounded-lg bg-slate-900 border border-slate-600 shadow-xl overflow-hidden">
-      {hasActivity && (
-        <button
-          type="button"
-          onClick={() => onSwapActivity(day)}
-          className="w-full text-left px-4 py-2.5 text-sm text-white hover:bg-slate-800 border-b border-slate-700 transition-colors"
-        >
-          Swap activity
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={() => onMakeLighter(day.dayNumber)}
-        className="w-full text-left px-4 py-2.5 text-sm text-white hover:bg-slate-800 border-b border-slate-700 transition-colors"
-      >
-        Make lighter
-      </button>
-      {menuState.candidates.length > 0 && (
-        <button
-          type="button"
-          onClick={() => onSwapWithAnotherDay(day.dayNumber, menuState.candidates)}
-          className="w-full text-left px-4 py-2.5 text-sm text-white hover:bg-slate-800 border-b border-slate-700 transition-colors"
-        >
-          Swap with another day
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={onKeep}
-        className="w-full text-left px-4 py-2.5 text-sm text-slate-400 hover:bg-slate-800 transition-colors"
-      >
-        Keep this
-      </button>
-    </div>
-  );
-}
-
-function DayView({ day, notice, dayError, onMakeLighter, onSwap, blockErrors, menuState, onToggleMenu, onSwapWithAnotherDay }) {
-  return (
-    <div className="relative rounded-xl bg-slate-800 border border-slate-700 overflow-hidden">
-      <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-700">
-        <span className="font-semibold text-white">Day {day.dayNumber}</span>
-        <button
-          type="button"
-          onClick={() => onToggleMenu(day.dayNumber)}
-          aria-label={`Day ${day.dayNumber} options`}
-          className="text-slate-400 hover:text-white text-lg leading-none px-1.5 py-0.5 rounded transition-colors"
-        >
-          ⋯
-        </button>
-      </div>
-      <DayMenu
-        day={day}
-        menuState={menuState}
-        onSwapActivity={(d) => onSwap(d.blocks.find((b) => b.type === "activity")?.id)}
-        onMakeLighter={onMakeLighter}
-        onSwapWithAnotherDay={onSwapWithAnotherDay}
-        onKeep={() => onToggleMenu(null)}
-      />
-      {(notice || dayError) && (
-        <p className={`px-5 pt-3 text-xs ${dayError ? "text-rose-400" : "text-slate-500"}`}>
-          {dayError || notice}
-        </p>
-      )}
-      <ul className="px-5">
-        {day.blocks.map((block) => (
-          <BlockRow
-            key={block.id}
-            block={block}
-            dayNumber={day.dayNumber}
-            onSwap={onSwap}
-            blockError={blockErrors[block.id]}
-          />
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function PlaceSection({ placeId, nights, days, dayNotices, dayErrors, blockErrors, onMakeLighter, onSwap, menuState, onToggleMenu, onSwapWithAnotherDay }) {
-  return (
-    <div className="space-y-3">
-      {placeId && (
-        <h3 className="text-sm font-semibold text-teal uppercase tracking-wide px-1">
-          {placeName(placeId)} · {nightsLabel(nights)}
-        </h3>
-      )}
-      <div className="space-y-3">
-        {days.map((day) => (
-          <DayView
-            key={day.id}
-            day={day}
-            notice={dayNotices[day.dayNumber]}
-            dayError={dayErrors[day.dayNumber]}
-            blockErrors={blockErrors}
-            onMakeLighter={onMakeLighter}
-            onSwap={onSwap}
-            menuState={menuState}
-            onToggleMenu={onToggleMenu}
-            onSwapWithAnotherDay={onSwapWithAnotherDay}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // ── Results: structural edit sheet (nights chips → preview → apply) ────────
 
 function ProposalCard({ trip, proposal, title, onUse, onKeep }) {
@@ -1742,10 +1536,16 @@ function FailurePanel({ result, thrown, onExtend, onRemovePlace, onSetDuration, 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function Door2Plan() {
-  const [step, setStep] = useState("destination"); // 'destination' | 'basics'
+  // An in-progress trip survives a plain reload: the page reopens on the trip that
+  // was on screen last time, read from its own storage key. That draft is never the
+  // saved-trip list, so restoring it can't overwrite or add a saved trip.
+  const [restored] = useState(readInProgressTrip);
+  const [step, setStep] = useState(restored ? "basics" : "destination"); // 'destination' | 'basics'
   const [destQuery, setDestQuery] = useState("");
-  const [form, setForm] = useState(DEFAULT_FORM);
-  const [tripResult, setTripResult] = useState(null);
+  const [form, setForm] = useState(() => formFromSpec(restored?.trip?.spec) ?? DEFAULT_FORM);
+  const [tripResult, setTripResult] = useState(() =>
+    restored ? { result: restored.trip, thrown: null, lock: restored.lock } : null
+  );
   const [editTrip, setEditTrip] = useState(null);
   const [editError, setEditError] = useState(null);
   const [blockErrors, setBlockErrors] = useState({});
@@ -1753,8 +1553,11 @@ export default function Door2Plan() {
   const [dayNotices, setDayNotices] = useState({});
   const [saveMsg, setSaveMsg] = useState(null);
   const [routeAlternatives, setRouteAlternatives] = useState([]);
-  const [currentSpec, setCurrentSpec] = useState(null);
+  const [currentSpec, setCurrentSpec] = useState(() => restored?.trip?.spec ?? null);
   const [showRefine, setShowRefine] = useState(false);
+  // The name this trip is saved under: null until the traveller types one, so the
+  // field shows the automatic suggestion until then.
+  const [draftName, setDraftName] = useState(null);
   const [structureSheet, setStructureSheet] = useState(null);
   const [dayMenu, setDayMenu] = useState(null);
   const [swapPicker, setSwapPicker] = useState(null);
@@ -1792,6 +1595,17 @@ export default function Door2Plan() {
   // as the trip it belongs to. Every build replaces tripResult with a fresh object, so a
   // lock cannot survive into a newly built trip or a later legacy load (L8, L8b).
   const tripLock = tripResult?.lock ?? null;
+
+  // Keep whatever trip is on screen across a reload, and drop it the moment there
+  // isn't one (a new trip started, or a build that ended in a refusal). Written to
+  // the in-progress key only — never to the saved-trip list, which stays explicit.
+  useEffect(() => {
+    if (!activeTrip) {
+      clearInProgressTrip();
+      return;
+    }
+    writeInProgressTrip(activeTrip, tripLock);
+  }, [activeTrip, tripLock]);
 
   // A restored trip recorded from another origin is never rebuilt here: a rebuild
   // would silently make it a Vancouver trip.
@@ -2045,7 +1859,9 @@ export default function Door2Plan() {
     if (!t) return;
     try {
       // A draft is a saved plan, not an editing session: undo history is not persisted.
-      saveDraftTrip({ ...t, history: [] }, autoLabel(t.spec), destinationLabelFor(t.spec));
+      // The traveller's own name wins; an empty one falls back to the suggestion.
+      const name = (draftName ?? "").trim() || autoLabel(t.spec);
+      saveDraftTrip({ ...t, history: [] }, name, destinationLabelFor(t.spec));
       setSavedTrip(t);
       setSaveMsg({ text: "Saved", ok: true });
       setTimeout(() => setSaveMsg(null), 2500);
@@ -2091,10 +1907,10 @@ export default function Door2Plan() {
     setDayNotices({});
     setSaveMsg(null);
     setRouteAlternatives([]);
-    // A reload leaves the form at DEFAULT_FORM; restore it from the trip's own
-    // spec so Refine rebuilds this trip instead of one with no destination.
-    const restored = formFromSpec(trip?.spec);
-    if (restored) setForm(restored);
+    // Rebuild the form from the loaded trip's own spec, so Refine rebuilds this
+    // trip rather than one with no destination.
+    const restoredForm = formFromSpec(trip?.spec);
+    if (restoredForm) setForm(restoredForm);
     setCurrentSpec(trip?.spec ?? null);
     setStep("basics");
   }
@@ -2483,6 +2299,11 @@ export default function Door2Plan() {
                     </button>
                   </div>
                 </div>
+
+                <DraftNameField
+                  value={draftName ?? autoLabel(activeTrip.spec)}
+                  onChange={setDraftName}
+                />
 
                 <p className="text-xs text-slate-500">
                   {savedTrip === activeTrip ? APPROVED_COPY.afterSave : APPROVED_COPY.beforeSave}

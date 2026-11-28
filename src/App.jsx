@@ -24,6 +24,7 @@ import Register from '@/pages/Register';
 import ForgotPassword from '@/pages/ForgotPassword';
 import OAuthConsent from '@/pages/OAuthConsent';
 import Door2Plan from '@/pages/Door2Plan';
+import PlannerAccessGate from '@/components/PlannerAccessGate';
 import Anywhere from '@/pages/Anywhere';
 
 // Door 2 developer harness: development builds only. Both flags are replaced with
@@ -66,7 +67,7 @@ const AuthenticatedApp = () => {
         <Route path="/questionnaire" element={<Questionnaire />} />
         <Route path="/find" element={<DoorB />} />
         {Door2Dev && <Route path="/dev/door2" element={<Suspense fallback={null}><Door2Dev /></Suspense>} />}
-        <Route path="/plan" element={<Door2Plan />} />
+        <Route path="/plan" element={<PlannerAccessGate><Door2Plan /></PlannerAccessGate>} />
         <Route path="/anywhere" element={<Anywhere />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
