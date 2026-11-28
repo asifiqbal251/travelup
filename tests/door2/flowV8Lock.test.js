@@ -487,15 +487,32 @@ test('L13c (control): Make lighter really lands on v7, even when no block change
   const before = activeSnapshot();
   assert.equal(before.history.length, 0, 'starts with no history');
 
-  // Day 1 in this fixture is travel-only: the engine completes the edit and appends an
-  // Undo snapshot while leaving every day identical. That is precisely the case whose
-  // invisibility hid the missing guard.
+  // Day 1 in this fixture is travel-only, so Make lighter changes nothing. That
+  // invisibility is what hid the missing guard, so this control still runs the
+  // command there — but it can no longer prove the command ran by watching the
+  // Undo stack grow. A no-op is not a change and no longer takes an Undo step
+  // (D-11 in the defect list): committing one spent an Undo on nothing, so the
+  // next "Undo last change" undid the no-op and left the traveller's real last
+  // edit in place, which read as Undo being broken.
+  //
+  // The proof is now the traveller-visible outcome that only the unlocked path
+  // produces: the inline "already about as light as it gets" notice. The locked
+  // v8 path in L13 below returns at blockedCommand() before any notice is set,
+  // so the two paths stay distinguishable and L13's guard is not vacuous.
   await user.click(dayMenuButton(1));
   await user.click(screen.getByRole('button', { name: 'Make lighter' }));
+  await screen.findByText("This day's already about as light as it gets.");
   const after = activeSnapshot();
-  assert.equal(after.history.length, before.history.length + 1, 'history grew, so the command ran');
+  assert.equal(after.history.length, before.history.length, 'a no-op takes no Undo step');
   assert.deepStrictEqual(after.days, before.days, 'and it changed no day, which is why the itinerary alone proves nothing');
 });
+
+// A Make lighter that really does land, and really does take one Undo step, is
+// covered at engine level by E7 and E8 in edit.test.js: the engine contract is
+// unchanged, including the no-op's own history push. Every day of this lock
+// fixture's Peru trip already tops its relaxed scoring, so there is no day here
+// on which the command could change anything — a page-level control for the
+// landing case would have to invent a fixture to assert it.
 
 test('L13: Make lighter on a locked v8 trip leaves the whole active trip unchanged', async () => {
   const trip = stamp('door2-v8', PERU, { identity: IDENTITY, history: [] });
@@ -515,6 +532,10 @@ test('L13: Make lighter on a locked v8 trip leaves the whole active trip unchang
   activeUnchanged(before, `a refused Make lighter on day ${day}`);
 
   absent('Day lightened');
+  // And the locked path shows no notice either, which is what keeps this guard
+  // non-vacuous now that L13c proves the unlocked no-op by its notice: refused
+  // and "already as light as it gets" are two different outcomes on screen.
+  absent("This day's already about as light as it gets.");
   unchanged(bytes, 'a refused Make lighter');
 });
 
