@@ -18,7 +18,7 @@ import { generateMultiDestItinerary } from "@/lib/multiDestItinerary";
 import { generatePackingList } from "@/lib/packing";
 import { addCustomPackingItem, removeCustomPackingItem } from "@/lib/packingEdits";
 import { assessPracticality } from "@/lib/practicality";
-import { scoreWithPracticality } from "@/lib/scoring";
+import { monthClimateLabel, scoreWithPracticality } from "@/lib/scoring";
 import TripView, { TripHeader } from "@/components/TripView";
 import { toast } from "@/components/ui/use-toast";
 import { AlertCircle, Bookmark, BookmarkCheck } from "lucide-react";
@@ -176,7 +176,13 @@ export default function TripDetail() {
       }))
     : [];
 
-  const packingGroups = generatePackingList(tripDest, prefs);
+  // The destination's own climate for the travel month, where the record has
+  // month-resolved data, so the packing list follows where the traveller is
+  // going rather than the climate they searched for.
+  const packingMonth = prefs.travelMonth && prefs.travelMonth !== "flexible" ? Number(prefs.travelMonth) : null;
+  const packingGroups = generatePackingList(tripDest, prefs, {
+    actualClimate: packingMonth ? monthClimateLabel(tripDest, packingMonth) : null,
+  });
   const travelFit = plannedMultiStop ? null : assessPracticality(dest, prefs);
   const score = plannedMultiStop ? null : scoreWithPracticality(dest, prefs, travelFit).finalScore;
   // Fingerprint stays keyed on the proposal so re-opening the same plan still
