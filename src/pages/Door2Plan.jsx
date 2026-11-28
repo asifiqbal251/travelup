@@ -231,6 +231,19 @@ function nightsLabel(n) {
   return `${n} night${n === 1 ? "" : "s"}`;
 }
 
+/** Explains, in the traveller's words, a day the itinerary folds away rather
+ *  than giving it a card of its own (see isEmptyDay). Without this the header's
+ *  day count and the number of cards on screen simply disagreed. */
+function foldedDayNote(days) {
+  const numbers = days.map((d) => `Day ${d.dayNumber}`);
+  const list = numbers.length === 1
+    ? numbers[0]
+    : `${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+  return numbers.length === 1
+    ? `${list} has no card of its own: you arrive after midnight, so it sits with the travel above it.`
+    : `${list} have no cards of their own: you arrive after midnight, so they sit with the travel above them.`;
+}
+
 function modeLabel(mode) {
   return MODE_LABELS[mode] ?? String(mode ?? "").replace(/_/g, " ");
 }
@@ -2118,7 +2131,13 @@ export default function Door2Plan() {
     }
     const after = result.trip.days.find((d) => d.dayNumber === dayNumber);
     const unchanged = JSON.stringify(before?.blocks) === JSON.stringify(after?.blocks);
-    setEditTrip(result.trip);
+    // A "make lighter" that changes nothing must not land on the trip at all.
+    // makeDayLighter() pushes a history snapshot on every call, including the
+    // one where the day is already as light as it gets, so committing a no-op
+    // spent an undo step on nothing: "Undo last change" then undid the no-op,
+    // the traveller's real previous edit survived untouched, and Undo read as
+    // broken. The inline notice below is the whole response to a no-op.
+    if (!unchanged) setEditTrip(result.trip);
     setDayErrors((e) => {
       const next = { ...e };
       delete next[dayNumber];
@@ -2347,6 +2366,11 @@ export default function Door2Plan() {
         .join(" · ")
     : "";
 
+  // Days the itinerary folds away rather than showing a card for, so the
+  // header's day count can be explained instead of silently disagreeing with
+  // the number of cards on screen.
+  const foldedDays = activeTrip ? activeTrip.days.filter(isEmptyDay) : [];
+
   const evidenceStatus = activeTrip ? inspectEvidence(activeTrip) : { ok: true };
   const placeGroups = activeTrip && evidenceStatus.ok ? groupDaysByPlace(activeTrip) : [];
   if (!evidenceStatus.ok) return <div role="alert">{evidenceStatus.message}</div>;
@@ -2499,6 +2523,15 @@ export default function Door2Plan() {
                   ))}
                   </EvidenceTripContext.Provider>
                 </div>
+
+                {/* A day whose only content is an after-midnight arrival gets no
+                    card of its own (isEmptyDay), which left the header counting
+                    days the itinerary never showed — a 12-day Peru trip showed
+                    eleven cards and explained nothing. Name the folded day
+                    rather than hiding it or miscounting the trip. */}
+                {foldedDays.length > 0 && (
+                  <p className="text-xs text-slate-500">{foldedDayNote(foldedDays)}</p>
+                )}
 
                 {activeTrip.history?.length > 0 && (
                   <div className="text-center">
