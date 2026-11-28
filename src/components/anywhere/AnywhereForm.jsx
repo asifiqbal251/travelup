@@ -68,7 +68,7 @@ export default function AnywhereForm({ form, onChange, showOptional, onToggleOpt
           aria-expanded={showOptional}
           className="text-sm text-teal font-medium underline underline-offset-2 hover:opacity-80"
         >
-          {showOptional ? "Hide month and travellers" : "Add a month or who's travelling (optional)"}
+          {showOptional ? "Hide the optional details" : "Add a month, who's travelling, or anything we should know (optional)"}
         </button>
 
         {showOptional && (
@@ -97,6 +97,24 @@ export default function AnywhereForm({ form, onChange, showOptional, onToggleOpt
                 placeholder="e.g. two of us"
                 className={fieldClass}
               />
+            </label>
+
+            {/* Without somewhere to say "tight budget", "a toddler who needs
+                breaks" or "can't walk far", there is no way to judge whether a
+                plan actually answers what the traveller asked for. */}
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-slate-400">Anything we should know?</span>
+              <textarea
+                value={form.needs}
+                onChange={(e) => onChange({ needs: e.target.value })}
+                maxLength={300}
+                rows={3}
+                placeholder="e.g. tight budget; a toddler who needs afternoon breaks; can't walk far; we love food markets and history"
+                className={fieldClass}
+              />
+              <span className="block text-xs text-slate-500">
+                Budget, mobility, children, interests, anything to avoid.
+              </span>
             </label>
           </div>
         )}
