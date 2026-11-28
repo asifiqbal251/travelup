@@ -1,0 +1,150 @@
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+
+// Hidden experiment: draft an itinerary for any place in the world with the built-in
+// AI. Nothing is stored. The plan is checked for internal consistency before it is
+// returned, and a plan that fails the checks is refused rather than repaired.
+//
+// The endpoint is called from the key-gated /anywhere experiment page, which has no
+// sign-in, so this uses the service-role Core integration and validates its own input.
+
+const MIN_DAYS = 3;
+const MAX_DAYS = 30;
+const MAX_PLACE = 80;
+const MAX_TRAVELLERS = 40;
+
+const FAILURE_MESSAGE =
+  "The AI couldn't produce a consistent plan for that place and length. Try a different length.";
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    tripTitle: { type: 'string' },
+    country: { type: 'string' },
+    stops: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          place: { type: 'string' },
+          nights: { type: 'integer' },
+        },
+        required: ['place', 'nights'],
+      },
+    },
+    days: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          dayNumber: { type: 'integer' },
+          place: { type: 'string' },
+          title: { type: 'string' },
+          summary: { type: 'string' },
+        },
+        required: ['dayNumber', 'place', 'title', 'summary'],
+      },
+    },
+    gettingAround: { type: 'string' },
+    seasonNote: { type: 'string' },
+  },
+  required: ['tripTitle', 'country', 'stops', 'days', 'gettingAround', 'seasonNote'],
+};
+
+function buildPrompt(place, days, month, travellers) {
+  const when = month ? ` in ${MONTH_NAMES[month - 1]}` : '';
+  const who = travellers ? ` The traveller describes their group as "${travellers}".` : '';
+  return [
+    `Write a realistic ${days}-day travel itinerary for ${place}${when}.${who}`,
+    '',
+    'Rules:',
+    `- "days" must contain exactly ${days} entries, numbered 1 to ${days}, no gaps and no repeats.`,
+    `- "stops" lists the places the traveller sleeps in, in order. The nights must add up to ${days} or less.`,
+    '- One place per day. Each summary is one or two sentences naming concrete things to do there.',
+    '- "gettingAround" is one or two sentences on local transport.',
+    '- "seasonNote" is one sentence on what the weather is usually like at that time of year.',
+    '- "country" is the country the trip is mainly in.',
+    '- Only name real places you are confident exist. Leave anything uncertain out.',
+    '',
+    'Return only the JSON object described by the response schema.',
+  ].join('\n');
+}
+
+/** Why this plan cannot be shown, or null when it is consistent. Never repairs it. */
+function planProblem(plan, days) {
+  if (!plan || typeof plan !== 'object') return 'no plan';
+
+  const stops = plan.stops;
+  if (!Array.isArray(stops) || stops.length === 0) return 'no stops';
+  for (const stop of stops) {
+    if (!Number.isInteger(stop?.nights) || stop.nights < 0) return 'stop nights are not whole nights';
+  }
+  const nightsTotal = stops.reduce((sum, stop) => sum + stop.nights, 0);
+  if (nightsTotal > days) return 'stops need more nights than the trip has';
+
+  const list = plan.days;
+  if (!Array.isArray(list) || list.length !== days) return 'wrong number of days';
+  const seen = new Set();
+  for (const day of list) {
+    const n = day?.dayNumber;
+    if (!Number.isInteger(n) || n < 1 || n > days || seen.has(n)) return 'day numbers are not 1..N';
+    seen.add(n);
+  }
+
+  return null;
+}
+
+export default async function (req) {
+  try {
+    const body = await req.json().catch(() => ({}));
+
+    const place = typeof body.place === 'string' ? body.place.trim() : '';
+    if (!place) return Response.json({ error: 'Tell us where you want to go.' }, { status: 400 });
+    if (place.length > MAX_PLACE) {
+      return Response.json({ error: `Keep the place to ${MAX_PLACE} characters or fewer.` }, { status: 400 });
+    }
+
+    const days = Number(body.days);
+    if (!Number.isInteger(days) || days < MIN_DAYS || days > MAX_DAYS) {
+      return Response.json(
+        { error: `Choose a trip length between ${MIN_DAYS} and ${MAX_DAYS} days.` },
+        { status: 400 },
+      );
+    }
+
+    const month = body.month === null || body.month === undefined || body.month === ''
+      ? null
+      : Number(body.month);
+    if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) {
+      return Response.json({ error: 'Month must be a number from 1 to 12.' }, { status: 400 });
+    }
+
+    const travellers = typeof body.travellers === 'string' ? body.travellers.trim() : '';
+    if (travellers.length > MAX_TRAVELLERS) {
+      return Response.json(
+        { error: `Keep the travellers description to ${MAX_TRAVELLERS} characters or fewer.` },
+        { status: 400 },
+      );
+    }
+
+    const base44 = createClientFromRequest(req);
+    const prompt = buildPrompt(place, days, month, travellers);
+
+    // One retry, then give up: a second bad answer is a real result, not something to patch.
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const plan = await base44.asServiceRole.integrations.Core.InvokeLLM({
+        prompt,
+        response_json_schema: RESPONSE_SCHEMA,
+      });
+      if (!planProblem(plan, days)) return Response.json({ plan });
+    }
+
+    return Response.json({ error: FAILURE_MESSAGE }, { status: 502 });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}

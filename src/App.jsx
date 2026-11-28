@@ -24,6 +24,7 @@ import Register from '@/pages/Register';
 import ForgotPassword from '@/pages/ForgotPassword';
 import OAuthConsent from '@/pages/OAuthConsent';
 import Door2Plan from '@/pages/Door2Plan';
+import Anywhere from '@/pages/Anywhere';
 
 // Door 2 developer harness: development builds only. Both flags are replaced with
 // constants at build time, so a production build drops the dynamic import and the
@@ -66,6 +67,7 @@ const AuthenticatedApp = () => {
         <Route path="/find" element={<DoorB />} />
         {Door2Dev && <Route path="/dev/door2" element={<Suspense fallback={null}><Door2Dev /></Suspense>} />}
         <Route path="/plan" element={<Door2Plan />} />
+        <Route path="/anywhere" element={<Anywhere />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
