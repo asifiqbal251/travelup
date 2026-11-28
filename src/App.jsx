@@ -68,7 +68,10 @@ const AuthenticatedApp = () => {
         <Route path="/find" element={<DoorB />} />
         {Door2Dev && <Route path="/dev/door2" element={<Suspense fallback={null}><Door2Dev /></Suspense>} />}
         <Route path="/plan" element={<PlannerAccessGate><Door2Plan /></PlannerAccessGate>} />
-        <Route path="/anywhere" element={<Anywhere />} />
+        {/* Invited testing only, for the same reason as /plan: the content is
+            unreviewed. The `?key=` URL this page launched with was not access
+            control, so it uses the real check instead. */}
+        <Route path="/anywhere" element={<PlannerAccessGate><Anywhere /></PlannerAccessGate>} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
