@@ -15,12 +15,35 @@ function slug(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-export function generatePackingList(dest, prefs) {
+/**
+ * @param {Object} dest        The destination record.
+ * @param {Object} prefs       The traveller's questionnaire answers.
+ * @param {Object} [options]
+ * @param {string|null} [options.actualClimate]
+ *   The destination's OWN climate for the travel month, as
+ *   `monthClimateLabel()` in scoring.js derives it. Supplied by the caller so
+ *   this module stays dependency-free and the rule has one home. When it is
+ *   given it decides the climate items; `prefs.climate` is used only as the
+ *   fallback for a destination with no month-resolved climate data.
+ */
+export function generatePackingList(dest, prefs, options = {}) {
   const buckets = {};
   CATEGORY_ORDER.forEach((c) => (buckets[c] = []));
+  // One item, once — whatever its category or its capitalisation. The old
+  // check was per-category and case-sensitive, so a destination's own
+  // seasonal_packing row could repeat a base item: the Paris list carried
+  // "Comfortable walking shoes" under Footwear and "comfortable walking
+  // shoes" under Destination-specific items. First category to claim an
+  // item keeps it, and the base categories are added before the
+  // destination-specific ones.
+  const seen = new Set();
   const add = (cat, label) => {
+    if (!label) return;
+    const key = String(label).trim().toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
     if (!buckets[cat]) buckets[cat] = [];
-    if (label && !buckets[cat].includes(label)) buckets[cat].push(label);
+    buckets[cat].push(label);
   };
 
   // Base — universal core
@@ -63,7 +86,18 @@ export function generatePackingList(dest, prefs) {
   // `if`s rather than `else if` so a traveller who picked both ends (e.g.
   // Warm + Cold or snowy) gets packing items for both, not just the first
   // match. A single selection packs exactly as before.
-  const climates = Array.isArray(prefs.climate) ? prefs.climate : [];
+  //
+  // What the destination IS in the travel month decides what to pack, not what
+  // the traveller asked for. The results page can honestly show a destination
+  // that did not match a stated climate preference — the climate-mismatch
+  // banner says so in those words — and the packing list still packed for the
+  // preference: a December Costa Rica trip, from a "Cold or snowy" search that
+  // matched nothing, listed an insulated winter coat, thermal base layers,
+  // gloves and a warm hat for a warm tropical destination. `actualClimate`
+  // comes from the same month-resolved derivation the score uses, so the list
+  // and the score can no longer disagree.
+  const statedClimates = Array.isArray(prefs.climate) ? prefs.climate : [];
+  const climates = options.actualClimate ? [options.actualClimate] : statedClimates;
   if (climates.includes("Warm")) {
     add("Clothing", "Light breathable clothing");
     add("Clothing", "Sun hat");
