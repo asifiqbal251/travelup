@@ -132,6 +132,20 @@ export default async function (req) {
     }
 
     const base44 = createClientFromRequest(req);
+
+    // Every call spends the workspace's AI credits, and the page's `key` gate is in
+    // the browser, so it protects nothing here. Require a signed-in caller before
+    // spending anything: without this, whoever finds this URL can run the bill up.
+    let caller = null;
+    try {
+      caller = await base44.auth.me();
+    } catch {
+      caller = null;
+    }
+    if (!caller) {
+      return Response.json({ error: 'Sign in to use the Anywhere experiment.' }, { status: 401 });
+    }
+
     const prompt = buildPrompt(place, days, month, travellers);
 
     // One retry, then give up: a second bad answer is a real result, not something to patch.
@@ -145,6 +159,9 @@ export default async function (req) {
 
     return Response.json({ error: FAILURE_MESSAGE }, { status: 502 });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    // The caller gets a plain sentence; the detail stays in the function's own log,
+    // so an internal message can never end up on a traveller's screen.
+    console.error('anywhereItinerary failed:', error?.message);
+    return Response.json({ error: 'The Anywhere experiment is not working right now.' }, { status: 500 });
   }
 }
