@@ -216,20 +216,42 @@ function samePlace(a, b) {
 }
 
 /**
+ * Whether one normalized name contains the other as whole words, rather than as a fragment
+ * of one ("Riva" is not "Rivas").
+ */
+function namesSamePlace(a, b) {
+  const x = normalizePlace(a);
+  const y = normalizePlace(b);
+  if (!x || !y) return false;
+  return ` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `);
+}
+
+/**
  * The index of the stop a day's place names, searching from `from` (inclusive), or -1.
- * Exact normalized names win over looser ones across the whole range, so a stop whose name
- * sits inside another ("San Juan" inside "San Juan del Sur") cannot mask the stop actually
- * listed. `from` is what lets a return to an earlier city find its own later visit.
+ *
+ * A name that matches a stop exactly is that stop, wherever the search starts: when the only
+ * exact match sits behind the cursor, the day names a city the trip has already left and the
+ * stops never bring it back, so the search forward returns -1 and the plan is refused. A
+ * looser reading must not stand in for it — San Juan is not San Juan del Sur.
+ *
+ * Only a name with no exact match anywhere in the stops is read as another form of a stop's
+ * name ("Amman" for "Amman, Jordan"), and then only as whole words, so an incidental
+ * fragment of a name is never treated as an alias.
  */
 function matchStop(stops, place, from) {
   const norm = normalizePlace(place);
   if (!norm) return -1;
   const start = Math.max(0, from);
-  for (let i = start; i < stops.length; i += 1) {
-    if (normalizePlace(stops[i].place) === norm) return i;
+
+  if (stops.some((stop) => normalizePlace(stop.place) === norm)) {
+    for (let i = start; i < stops.length; i += 1) {
+      if (normalizePlace(stops[i].place) === norm) return i;
+    }
+    return -1;
   }
+
   for (let i = start; i < stops.length; i += 1) {
-    if (samePlace(place, stops[i].place)) return i;
+    if (namesSamePlace(place, stops[i].place)) return i;
   }
   return -1;
 }
