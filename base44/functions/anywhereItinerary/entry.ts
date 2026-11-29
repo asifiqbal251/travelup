@@ -16,6 +16,24 @@ const MAX_STARTING_FROM = 80;
 const FAILURE_MESSAGE =
   "The AI couldn't produce a consistent plan for that place and length. Try a different length.";
 
+// A planner that invents a whole trip for a place that does not exist is the worst thing
+// it can do (round 3 report: "Xyzqwertyland" came back with "Capital City", a National
+// Museum and invented weather). This refusal is the answer in that case.
+const UNKNOWN_PLACE_MESSAGE =
+  "We couldn't find that place. Check the spelling, or try a nearby city, region or country.";
+
+// One short call, before any planning: is the place the traveller typed a real,
+// identifiable travel destination on Earth, and if so what is it usually called?
+const PLACE_SCHEMA = {
+  type: 'object',
+  properties: {
+    isRealPlace: { type: 'boolean' },
+    country: { type: 'string' },
+    commonName: { type: 'string' },
+  },
+  required: ['isRealPlace', 'country', 'commonName'],
+};
+
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -55,6 +73,25 @@ const RESPONSE_SCHEMA = {
   },
   required: ['tripTitle', 'country', 'stops', 'days', 'gettingAround', 'seasonNote'],
 };
+
+/**
+ * Whether this is a real place, and what it is called. Deliberately narrow: it answers
+ * one question and writes no itinerary, so an invented name cannot borrow the shape of
+ * a plausible trip. `country` and `commonName` are empty when it is not real.
+ */
+async function identifyPlace(base44, place) {
+  return base44.asServiceRole.integrations.Core.InvokeLLM({
+    prompt: [
+      `A traveller typed "${place}" as somewhere they want to travel to.`,
+      'Answer only whether this names a real, identifiable travel destination on Earth: a city, town, region, island or country that a person could actually visit.',
+      'Say false for anything you cannot confidently place, including invented or misspelled names, fictional places, hotels or businesses, and vague words.',
+      'Do not write an itinerary and do not guess at a place you do not recognise.',
+      'When it is real, give the country it is in and the name most commonly used for it in English. When it is not, leave both empty.',
+      'Return only the JSON object described by the response schema.',
+    ].join('\n'),
+    response_json_schema: PLACE_SCHEMA,
+  });
+}
 
 function buildPrompt(place, days, month, travellers, startingFrom, needs) {
   const when = month ? ` in ${MONTH_NAMES[month - 1]}` : '';
@@ -179,7 +216,19 @@ export default async function (req) {
       return Response.json({ error: 'Sign in to use the Anywhere experiment.' }, { status: 401 });
     }
 
-    const prompt = buildPrompt(place, days, month, travellers, startingFrom, needs);
+    // Settle whether the place exists before spending a second call on an itinerary for
+    // it. Nothing is planned when it can't be confirmed: refusing is the only honest
+    // answer, and the retry and validation below are untouched for real places.
+    const identified = await identifyPlace(base44, place);
+    if (!identified || identified.isRealPlace !== true) {
+      return Response.json({ error: UNKNOWN_PLACE_MESSAGE }, { status: 400 });
+    }
+    const destination =
+      typeof identified.commonName === 'string' && identified.commonName.trim()
+        ? identified.commonName.trim()
+        : place;
+
+    const prompt = buildPrompt(destination, days, month, travellers, startingFrom, needs);
 
     // One retry, then give up: a second bad answer is a real result, not something to patch.
     for (let attempt = 1; attempt <= 2; attempt += 1) {

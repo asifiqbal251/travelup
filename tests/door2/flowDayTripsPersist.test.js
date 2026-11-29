@@ -89,7 +89,10 @@ test('C3: a day trip survives Save → Start a new trip → Continue, identical;
 
   await user.click(screen.getByRole('button', { name: 'Start a new trip' }));
   await screen.findByText('My saved trips');
-  for (const button of screen.getAllByRole('button', { name: 'Delete' })) await user.click(button);
+  while (screen.queryAllByRole('button', { name: 'Delete' }).length > 0) {
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Delete trip' }));
+  }
   assert.deepEqual(M.listDraftTrips(), [], 'draft gone from storage');
   assert.equal(screen.queryByText('My saved trips'), null, 'draft gone from the list');
 });

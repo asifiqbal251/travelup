@@ -45,8 +45,9 @@ test('B9: save (with edits) -> start over -> load -> delete, same itinerary incl
   await screen.findByText('Peru');
   let deleteButtons = screen.queryAllByRole('button', { name: 'Delete' });
   assert.ok(deleteButtons.length > 0, 'at least one saved draft listed');
-  for (const btn of screen.getAllByRole('button', { name: 'Delete' })) {
-    await user.click(btn);
+  while (screen.queryAllByRole('button', { name: 'Delete' }).length > 0) {
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Delete trip' }));
   }
   assert.ok(screen.queryByRole('button', { name: 'Delete' }) === null, 'no drafts left in the UI');
   assert.equal(M.listDraftTrips().length, 0, 'no drafts left in localStorage');

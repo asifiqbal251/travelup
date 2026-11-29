@@ -68,6 +68,9 @@ test('A2.8: a draft with an object-valued label does not break the list; good dr
   assert.equal(raw(), bytes, 'rendering the list writes nothing');
 
   await user.click(within(rowOf('Good A')).getByRole('button', { name: 'Delete' }));
+  assert.ok(screen.getByText(/"Good A" will be permanently removed/), 'delete asks first, naming the trip');
+  assert.equal(raw(), bytes, 'nothing is written before the confirmation');
+  await user.click(screen.getByRole('button', { name: 'Delete trip' }));
   assert.equal(screen.queryByText('Good A'), null, 'deleted from the list');
   assert.deepStrictEqual(JSON.parse(raw()), JSON.parse(JSON.stringify([bad, entries[2]])), 'only Good A removed; the odd entry kept as stored');
   assert.deepStrictEqual(JSON.parse(raw())[0].label, { name: 'Peru' }, 'stored label not normalised');
@@ -234,4 +237,30 @@ test('B1 (page): a legacy v6 draft missing warnings opens, but Save refuses it i
   assert.doesNotMatch(SAVE_NOT_STORABLE, /warnings/, 'the field name is not shown to the traveller');
   assert.ok(logged.some((args) => /warnings/.test(String(args[0]))), 'the field name is logged for diagnosis');
   assert.equal(raw(), bytes, 'storage byte-identical');
+});
+
+// Round 3 report: save a trip, rename it in place, press Save again — the list held two
+// entries. Renaming updates the saved entry it came from, and adds nothing.
+test('A2.10 (page): renaming an already-saved trip updates that entry instead of adding a second copy', async () => {
+  const { user } = await mountWithBuiltTrip(M, peruSpec({ totalDays: 10 }));
+  const before = new Set(M.listDraftTrips().map((d) => d.id));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByText('Saved');
+  const [saved] = M.listDraftTrips().filter((d) => !before.has(d.id));
+  const countAfterSave = M.listDraftTrips().length;
+
+  const input = screen.getByLabelText('Trip name');
+  await user.clear(input);
+  await user.type(input, 'Peru, slowly');
+  // The control says what it will do: a rename, not a second save.
+  assert.equal(screen.queryByRole('button', { name: 'Save' }), null, 'not offered as another Save');
+  await user.click(screen.getByRole('button', { name: 'Rename saved trip' }));
+  await screen.findByText('Renamed');
+
+  const after = M.listDraftTrips();
+  assert.equal(after.length, countAfterSave, 'renaming adds no second entry');
+  const renamed = after.find((d) => d.id === saved.id);
+  assert.equal(renamed.label, 'Peru, slowly', 'the saved trip now carries the new name');
+  assert.equal(renamed.savedAt, saved.savedAt, 'it is the same saved trip, not a new one');
+  assert.deepStrictEqual(renamed.trip, saved.trip, 'the saved trip itself is untouched');
 });

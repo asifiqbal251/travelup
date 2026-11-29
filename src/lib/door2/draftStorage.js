@@ -637,6 +637,21 @@ const V8_LOCK_NOTICE = {
   unknown_version: 'This trip was saved by a newer version of the planner, so it opens read-only.'
 };
 
+// Renames one listed entry in place: only its label changes, and the entry keeps its id,
+// its savedAt and every other field. Saving a trip that is already in this list must
+// rename it, never append a second copy of the same trip (round 3 report: save, rename,
+// press Save again, and the list held two entries). The classic saved trips do the same
+// thing through renameSavedTrip in storage.js, keyed on the trip's id.
+//
+// The write always happens, even when no entry matches, so a storage failure surfaces to
+// the traveller exactly as a save's failure does; a rename that silently did nothing
+// would be worse than the duplicate it replaces.
+export function renameDraftTrip(id, label) {
+  const store = readStore();
+  if (store.status === 'unreadable') throw new DraftStorageUnreadableError();
+  writeAll(store.drafts.map((d) => (isListable(d) && d.id === id ? { ...d, label } : d)));
+}
+
 // Removes only a listable entry with this id; malformed entries are skipped, never
 // thrown on, and left in storage. Nothing matched means nothing is written.
 export function deleteDraftTrip(id) {

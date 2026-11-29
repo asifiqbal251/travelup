@@ -645,7 +645,10 @@ test('L12: Delete removes a locked v8 record and preserves every survivor', asyn
   ]);
   window.localStorage.setItem('unrelated_key', 'untouched');
 
+  const beforeDelete = raw();
   await user.click(within(rowOf('Peru v8')).getByRole('button', { name: 'Delete' }));
+  assert.equal(raw(), beforeDelete, 'a click alone deletes nothing');
+  await user.click(screen.getByRole('button', { name: 'Delete trip' }));
 
   const after = JSON.parse(raw());
   assert.deepEqual(after.map((d) => d.id), ['seven'], 'only the selected record is removed');

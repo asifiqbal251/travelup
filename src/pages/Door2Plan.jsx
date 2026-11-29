@@ -31,6 +31,7 @@ import {
   draftStorageStatus,
   listDraftTrips,
   loadDraftTrip,
+  renameDraftTrip,
   saveDraftTrip,
 } from "@/lib/door2/draftStorage";
 import { buildClassicHandoff, handoffNote } from "@/lib/door2/classicHandoff";
@@ -367,6 +368,13 @@ function isEmptyDay(day) {
   );
 }
 
+/** What the traveller actually reads on a day: each activity's title, summary and food
+ *  note, in order. Comparing the blocks themselves was not enough — a day can change
+ *  underneath with every word on screen staying the same, and "Swapped" then claimed a
+ *  change nobody could see. */
+const visibleDayText = (day) => (day?.blocks ?? []).filter((b) => b.type === "activity" && b.activity)
+  .map((b) => [b.activity.title, b.activity.summary, b.activity.foodNote].join(" | ")).join("\n");
+
 // ── The draft notice (D-01) ───────────────────────────────────────────────────
 //
 // Nothing a Door 2 trip shows has been through human review yet: every
@@ -663,10 +671,12 @@ function SavedTripsList({ onLoad }) {
   const [drafts, setDrafts] = useState(() => listDraftTrips());
   const [unreadable] = useState(() => draftStorageStatus() === "unreadable");
   const [inlineErrors, setInlineErrors] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null); // waiting for confirmation
 
   function handleDelete(id) {
     deleteDraftTrip(id);
     setDrafts(listDraftTrips());
+    setDeleteTarget(null);
   }
 
   // The whole load result is forwarded, not just r.trip: the schema lock and the
@@ -718,7 +728,7 @@ function SavedTripsList({ onLoad }) {
               </button>
               <button
                 type="button"
-                onClick={() => handleDelete(d.id)}
+                onClick={() => setDeleteTarget(d)}
                 className="text-xs px-2.5 py-1 rounded-md bg-slate-700 text-rose-400 hover:bg-slate-600 font-medium transition-colors"
               >
                 Delete
@@ -727,6 +737,8 @@ function SavedTripsList({ onLoad }) {
           </li>
         ))}
       </ul>
+      <DiscardConfirm copy={deleteTarget && { confirm: "Delete trip", edits: { title: "Delete this saved trip?", body: `"${draftDisplayLabel(deleteTarget)}" will be permanently removed and can't be brought back.` } }}
+        withDayTrips={false} onConfirm={() => handleDelete(deleteTarget.id)} onKeep={() => setDeleteTarget(null)} />
     </div>
   );
 }
@@ -1581,7 +1593,8 @@ export default function Door2Plan() {
   // for. The render site cannot tell: an ordinary refusal after Refine clears the trip and
   // renders exactly like a refusal of a first build.
   const [resultFollowedTrip, setResultFollowedTrip] = useState(false);
-  const [savedTrip, setSavedTrip] = useState(null);
+  // This trip's own entry in the saved list once it has one: { id, label, trip }.
+  const [savedDraft, setSavedDraft] = useState(null);
 
   const requiredPlaces = requiredPlacesForDestination(form.destination);
 
@@ -1771,7 +1784,7 @@ export default function Door2Plan() {
     setDeparture(null);
     setDeparturePrompt(null);
     setRebuildFault(null);
-    setSavedTrip(null);
+    setSavedDraft(null);
     setTripResult(null);
     setEditTrip(null);
     setEditError(null);
@@ -1861,8 +1874,17 @@ export default function Door2Plan() {
       // A draft is a saved plan, not an editing session: undo history is not persisted.
       // The traveller's own name wins; an empty one falls back to the suggestion.
       const name = (draftName ?? "").trim() || autoLabel(t.spec);
-      saveDraftTrip({ ...t, history: [] }, name, destinationLabelFor(t.spec));
-      setSavedTrip(t);
+      // Renaming an already-saved trip renames that entry in place, keyed on its id.
+      // Saving it as a new one would leave the same trip in the list twice.
+      if (savedDraft?.trip === t && name !== savedDraft.label) {
+        renameDraftTrip(savedDraft.id, name);
+        setSavedDraft({ ...savedDraft, label: name });
+        setSaveMsg({ text: "Renamed", ok: true });
+        setTimeout(() => setSaveMsg(null), 2500);
+        return;
+      }
+      const id = saveDraftTrip({ ...t, history: [] }, name, destinationLabelFor(t.spec));
+      setSavedDraft({ id, label: name, trip: t });
       setSaveMsg({ text: "Saved", ok: true });
       setTimeout(() => setSaveMsg(null), 2500);
     } catch (err) {
@@ -1898,7 +1920,7 @@ export default function Door2Plan() {
     setDeparture(null);
     setDeparturePrompt(null);
     setRebuildFault(null);
-    setSavedTrip(null);
+    setSavedDraft(null);
     setTripResult({ result: trip, thrown: null, lock: schemaLockFor(loaded) });
     setEditTrip(null);
     setEditError(null);
@@ -1917,8 +1939,7 @@ export default function Door2Plan() {
 
   // ── Edit handlers ──────────────────────────────────────────────────────────
 
-  // Muse round 2: "Swapped" fired even when the day came back identical, so the day's
-  // blocks are compared as handleMakeLighter does, and a refusal's block id never shows.
+  // Muse round 2: "Swapped" must never fire when the day still reads the same — see visibleDayText.
   function handleSwap(blockId) {
     if (blockedCommand() || !activeTrip) return;
     const t = activeTrip;
@@ -1938,7 +1959,7 @@ export default function Door2Plan() {
       }));
       return;
     }
-    const changed = JSON.stringify(before.blocks) !== JSON.stringify(r.trip.days.find((d) => d.dayNumber === before.dayNumber)?.blocks);
+    const changed = visibleDayText(before) !== visibleDayText(r.trip.days.find((d) => d.dayNumber === before.dayNumber));
     setBlockErrors((e) => { const next = { ...e }; delete next[blockId]; return next; });
     setDayNotices((n) => { const next = { ...n }; if (changed) delete next[before.dayNumber]; else next[before.dayNumber] = "There's no different option for this day yet."; return next; });
     if (changed) { setEditTrip(r.trip); showToast("Swapped"); }
@@ -2295,7 +2316,9 @@ export default function Door2Plan() {
                       onClick={handleSaveDraft}
                       className="text-xs px-3 py-1.5 rounded-lg bg-teal text-slate-900 hover:opacity-90 font-semibold transition-opacity"
                     >
-                      Save
+                      {/* Renaming an already-saved trip is a rename, not a second Save. */}
+                      {savedDraft?.trip === activeTrip && ((draftName ?? "").trim() || autoLabel(activeTrip.spec)) !== savedDraft.label
+                        ? "Rename saved trip" : "Save"}
                     </button>
                   </div>
                 </div>
@@ -2306,7 +2329,7 @@ export default function Door2Plan() {
                 />
 
                 <p className="text-xs text-slate-500">
-                  {savedTrip === activeTrip ? APPROVED_COPY.afterSave : APPROVED_COPY.beforeSave}
+                  {savedDraft?.trip === activeTrip ? APPROVED_COPY.afterSave : APPROVED_COPY.beforeSave}
                 </p>
 
                 {originUnsupported && <DepartureLimit />}
