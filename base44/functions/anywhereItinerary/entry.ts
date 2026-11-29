@@ -12,9 +12,11 @@ const MAX_DAYS = 30;
 const MAX_PLACE = 80;
 const MAX_TRAVELLERS = 40;
 const MAX_STARTING_FROM = 80;
+const MAX_ENDING_AT = 80;
 
-const FAILURE_MESSAGE =
-  "The AI couldn't produce a consistent plan for that place and length. Try a different length.";
+// planProblem returns a plain sentence for the check that failed, so a refusal tells the
+// traveller what went wrong instead of leaving them at a dead end (round 3, point 5).
+const FAILURE_HEAD = "The AI couldn't make this plan hold together:";
 
 // A planner that invents a whole trip for a place that does not exist is the worst thing
 // it can do (round 3 report: "Xyzqwertyland" came back with "Capital City", a National
@@ -30,8 +32,9 @@ const PLACE_SCHEMA = {
     isRealPlace: { type: 'boolean' },
     country: { type: 'string' },
     commonName: { type: 'string' },
+    journeyIsLong: { type: 'boolean' },
   },
-  required: ['isRealPlace', 'country', 'commonName'],
+  required: ['isRealPlace', 'country', 'commonName', 'journeyIsLong'],
 };
 
 const MONTH_NAMES = [
@@ -70,16 +73,29 @@ const RESPONSE_SCHEMA = {
     },
     gettingAround: { type: 'string' },
     seasonNote: { type: 'string' },
+    beforeYouBook: {
+      type: 'array',
+      items: { type: 'string' },
+    },
   },
-  required: ['tripTitle', 'country', 'stops', 'days', 'gettingAround', 'seasonNote'],
+  required: ['tripTitle', 'country', 'stops', 'days', 'gettingAround', 'seasonNote', 'beforeYouBook'],
 };
 
 /**
- * Whether this is a real place, and what it is called. Deliberately narrow: it answers
- * one question and writes no itinerary, so an invented name cannot borrow the shape of
- * a plausible trip. `country` and `commonName` are empty when it is not real.
+ * Whether this is a real place, what it is called, and — when a starting point is given —
+ * whether the journey there is plainly a long one. Deliberately narrow: it answers that
+ * and writes no itinerary, so an invented name cannot borrow the shape of a plausible
+ * trip. `country` and `commonName` are empty when it is not real.
+ *
+ * The journey question rides along on this call because we hold no schedules: a coarse
+ * "this is a long way" is all we can honestly know, and it is enough to give Day 1 to the
+ * journey instead of to sightseeing (round 3: Patagonia from Vancouver).
  */
-async function identifyPlace(base44, place) {
+async function identifyPlace(base44, place, startingFrom) {
+  const journey = startingFrom
+    ? `The traveller is starting from "${startingFrom}". Also answer journeyIsLong: true only when getting from there to this place is plainly a long journey — a different continent, or many hours of flying with a connection — and false when the two are close enough that the journey is an ordinary part of a day.`
+    : 'No starting point was given, so journeyIsLong is false.';
+
   return base44.asServiceRole.integrations.Core.InvokeLLM({
     prompt: [
       `A traveller typed "${place}" as somewhere they want to travel to.`,
@@ -87,22 +103,29 @@ async function identifyPlace(base44, place) {
       'Say false for anything you cannot confidently place, including invented or misspelled names, fictional places, hotels or businesses, and vague words.',
       'Do not write an itinerary and do not guess at a place you do not recognise.',
       'When it is real, give the country it is in and the name most commonly used for it in English. When it is not, leave both empty.',
+      journey,
       'Return only the JSON object described by the response schema.',
     ].join('\n'),
     response_json_schema: PLACE_SCHEMA,
   });
 }
 
-function buildPrompt(place, days, month, travellers, startingFrom, needs) {
+function buildPrompt(place, days, month, travellers, startingFrom, endingAt, needs, longJourney) {
   const when = month ? ` in ${MONTH_NAMES[month - 1]}` : '';
   const who = travellers ? ` The traveller describes their group as "${travellers}".` : '';
-  // A real trip spends time getting there and back. With no starting point the
-  // traveller is assumed to be on the ground already, which is how it worked before.
+  // A real trip spends time getting there and back, and we hold no schedules to check it
+  // against. A long journey gets Day 1 to itself and never claims an arrival time (round 3:
+  // "arrive in Puerto Natales, then spend the evening exploring" after ~24 hours from
+  // Vancouver). With no starting point the traveller is on the ground already.
   const journey = startingFrom
     ? [
-        `- The traveller starts from ${startingFrom}. Day 1 is an arrival day: allow for the journey and for getting to the first place, and keep the day light.`,
-        `- Day ${days} is a departure day: schedule nothing that cannot be done before leaving for ${startingFrom}, and keep the day light.`,
+        longJourney
+          ? `- ${startingFrom} to ${place} is a long journey, and we have no flight, train or bus schedules. Day 1 is travel and arrival only: no sightseeing, no activities, nothing that needs booking. Day 1's summary must include the words "arrival time is not known" and must not claim a time of arrival.`
+          : `- The traveller starts from ${startingFrom}. Day 1 is an arrival day: allow for the journey and for getting to the first place, and keep the day light.`,
         "- When a day is mostly travel, say so plainly in that day's summary.",
+        endingAt
+          ? `- The trip ends in ${endingAt}, not back in ${startingFrom}: ${endingAt} is the last stop, and Day ${days} leaves from there.`
+          : `- Day ${days} is a departure day: schedule nothing that cannot be done before leaving for ${startingFrom}, and keep the day light.`,
       ]
     : ['- The traveller is already at the destination when the trip starts: do not spend a day on arrival.'];
 
@@ -121,13 +144,25 @@ function buildPrompt(place, days, month, travellers, startingFrom, needs) {
     `Write a realistic ${days}-day travel itinerary for ${place}${when}.${who}`,
     '',
     'Rules:',
+    `- The ${days} days are days at the destination, from the day of arrival to the day of departure.`,
     `- "days" must contain exactly ${days} entries, numbered 1 to ${days}, no gaps and no repeats.`,
-    `- "stops" lists the places the traveller sleeps in, in order. The nights must add up to exactly ${days - 1}: a ${days}-day trip has ${days - 1} nights.`,
+    '- "stops" lists the places the traveller sleeps in, in order, and "nights" counts nights in a bed only.',
+    `- Nights in a bed, plus any night spent travelling, must add up to exactly ${days - 1}: a ${days}-day trip from arrival to departure has ${days - 1} nights.`,
+    '- If a night is spent on an overnight flight, train or bus, write the words "night in transit" in that day\'s summary and do not count that night in any stop\'s nights.',
+    '- Each day\'s "place" must be one of the stops, and the days must visit the stops in the order the stops are listed.',
+    '- Never put a full-day activity on a day that also moves between stops: no long hike, trek or summit on a travel day.',
     ...requirements,
     ...journey,
     '- One place per day. Each summary is one or two sentences naming concrete things to do there.',
-    '- "gettingAround" is one or two sentences on local transport.',
+    // Round 3 checked the output against real sources: pandas that had already left Japan,
+    // "stroller-friendly" trains, an 850-step climb inside a "moderate" trip, Petra by Night
+    // as if it ran every evening. A draft cannot check the world, so it must not state it.
+    '- Name places, not what is inside them today. Do not describe current contents, opening days, prices, or whether a particular animal, exhibition, performer or event will be there: those change and you cannot check them.',
+    '- Do not say that somewhere is accessible, stroller-friendly, easy or safe. Describe the terrain, the steps, the distance and the hours, and let the traveller judge.',
+    '- Where something depends on the season, the day of the week or a booking, say that it needs checking instead of stating it as fact.',
+    '- "gettingAround" is one or two sentences on local transport: what exists and how it works, not how easy it is.',
     '- "seasonNote" is one sentence on what the weather is usually like at that time of year.',
+    '- "beforeYouBook" is 3 to 6 short items naming the specific things in THIS plan that must be checked before booking: opening days, seasonal closures, permits, whether a particular event or animal is there, and anything that depends on the day of the week.',
     '- "country" is the country the trip is mainly in.',
     '- Only name real places you are confident exist. Leave anything uncertain out.',
     '',
@@ -135,25 +170,159 @@ function buildPrompt(place, days, month, travellers, startingFrom, needs) {
   ].join('\n');
 }
 
-/** Why this plan cannot be shown, or null when it is consistent. Never repairs it. */
-function planProblem(plan, days) {
-  if (!plan || typeof plan !== 'object') return 'no plan';
+/** Case- and accent-insensitive form of a place name, for comparing the model's own words. */
+function normalizePlace(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Whether a day's place is the same place as a stop ("Amman" for "Amman, Jordan"). */
+function samePlace(a, b) {
+  const x = normalizePlace(a);
+  const y = normalizePlace(b);
+  if (!x || !y) return false;
+  return x === y || x.includes(y) || y.includes(x);
+}
+
+/** Whether a piece of prose names a place. */
+function mentionsPlace(text, place) {
+  const needle = normalizePlace(place);
+  if (!needle) return false;
+  return normalizePlace(text).includes(needle);
+}
+
+// A night the plan itself says was spent travelling is a night in transit, not a bed.
+const TRANSIT_NIGHT = [
+  /night in transit/i,
+  /overnight (flight|train|bus|ferry|journey)/i,
+  /\bnight (flight|train|bus|ferry)\b/i,
+  /\bsleeper (train|bus)\b/i,
+];
+
+function isTransitNight(day) {
+  const text = `${day?.title ?? ''} ${day?.summary ?? ''}`;
+  return TRANSIT_NIGHT.some((pattern) => pattern.test(text));
+}
+
+// Words that mark the number near them as a journey rather than an activity.
+const TRAVEL_WORD = /(flight|fly|flying|train|bus|coach|drive|driving|ferry|boat|transfer|shuttle|taxi|journey|travel|travelling|traveling|ride|border)/i;
+
+// Words that mark a day as one that moves between places. A change of stop always counts;
+// so does the day's own text, because the reported Patagonia day was a bus transfer into
+// the park from the same base and never changed the stop at all.
+const TRANSFER_WORD = /\b(transfer|bus|train|flight|ferry|coach|drive|shuttle)\b/i;
+
+function movesBetweenPlaces(day, previous) {
+  if (previous && !samePlace(day?.place, previous.place)) return true;
+  return TRANSFER_WORD.test(`${day?.title ?? ''} ${day?.summary ?? ''}`);
+}
+
+/**
+ * Whether a day carries a full-day activity. Round 3: a Patagonia day put a bus transfer
+ * into the park and the Base of the Towers trek — 8 to 10 hours, 18 to 22 km — in the same
+ * day. Hours or kilometres attached to a journey are the journey, not an activity.
+ */
+function hasFullDayActivity(day) {
+  const text = `${day?.title ?? ''}. ${day?.summary ?? ''}`;
+  if (/\b(full day|all day|day hike|trek|trekking|summit)\b/i.test(text)) return true;
+
+  const before = (index) => text.slice(Math.max(0, index - 40), index);
+  for (const match of text.matchAll(/(\d{1,2})(?:\s*(?:to|-|–|—)\s*(\d{1,2}))?\s*(?:hours?|hrs?)\b/gi)) {
+    if (TRAVEL_WORD.test(before(match.index))) continue;
+    if (Number(match[2] ?? match[1]) >= 5) return true;
+  }
+  for (const match of text.matchAll(/(\d{1,3})(?:\s*(?:to|-|–|—)\s*(\d{1,3}))?\s*(?:km|kilometres?|kilometers?)\b/gi)) {
+    if (TRAVEL_WORD.test(before(match.index))) continue;
+    if (Number(match[2] ?? match[1]) >= 10) return true;
+  }
+  return false;
+}
+
+/**
+ * Why this plan cannot be shown, as a plain sentence, or null when it holds together.
+ * Never repairs it. `options.startingFrom` and `options.longJourney` are what the prompt
+ * was written with, so Day 1 can be checked against what was actually asked for.
+ */
+function planProblem(plan, days, options = {}) {
+  const { startingFrom = '', longJourney = false } = options;
+  if (!plan || typeof plan !== 'object') return 'no plan came back';
 
   const stops = plan.stops;
-  if (!Array.isArray(stops) || stops.length === 0) return 'no stops';
+  if (!Array.isArray(stops) || stops.length === 0) return 'it had nowhere to stay';
   for (const stop of stops) {
-    if (!Number.isInteger(stop?.nights) || stop.nights < 0) return 'stop nights are not whole nights';
+    if (!Number.isInteger(stop?.nights) || stop.nights < 0) return 'the nights were not whole nights';
   }
-  const nightsTotal = stops.reduce((sum, stop) => sum + stop.nights, 0);
-  if (nightsTotal !== days - 1) return 'stop nights do not match the length of the trip';
+  if (!stops.some((stop) => stop.nights > 0)) return 'it never planned a night in a bed';
 
   const list = plan.days;
-  if (!Array.isArray(list) || list.length !== days) return 'wrong number of days';
+  if (!Array.isArray(list) || list.length !== days) return `it did not have ${days} days in it`;
   const seen = new Set();
   for (const day of list) {
     const n = day?.dayNumber;
-    if (!Number.isInteger(n) || n < 1 || n > days || seen.has(n)) return 'day numbers are not 1..N';
+    if (!Number.isInteger(n) || n < 1 || n > days || seen.has(n)) return `the days were not numbered 1 to ${days}`;
     seen.add(n);
+  }
+  const ordered = [...list].sort((a, b) => a.dayNumber - b.dayNumber);
+
+  // Nights in a bed plus nights spent travelling are the whole trip: an overnight flight
+  // is not also a night in a hotel (round 3, point 2).
+  const bedNights = stops.reduce((sum, stop) => sum + stop.nights, 0);
+  const transitNights = ordered.filter(isTransitNight).length;
+  if (bedNights + transitNights !== days - 1) {
+    return 'the nights did not add up to the length of the trip';
+  }
+
+  // Every day sits in a stop, and the days follow the stops in order (round 3: a Day 9
+  // headed "Amman" that described a morning in Madaba).
+  const visited = new Set();
+  let furthest = -1;
+  for (const day of ordered) {
+    const index = stops.findIndex((stop) => samePlace(day.place, stop.place));
+    if (index === -1) return `day ${day.dayNumber} was set in a place the plan never stays in`;
+    if (index < furthest) return 'the days did not follow the order of the stops';
+    furthest = index;
+    visited.add(index);
+  }
+  const unvisited = stops.findIndex((stop, index) => stop.nights > 0 && !visited.has(index));
+  if (unvisited !== -1) return `it stayed in ${stops[unvisited].place} without ever spending a day there`;
+
+  // The day's own words must agree with its header: round 3 had a Day 9 headed "Amman"
+  // whose text described a morning in Madaba. Only a place the trip sleeps in counts, so
+  // a day trip out of a base is never mistaken for a contradiction.
+  for (const day of ordered) {
+    const text = `${day.title ?? ''} ${day.summary ?? ''}`;
+    if (mentionsPlace(text, day.place)) continue;
+    const elsewhere = stops.find(
+      (stop) => stop.nights > 0 && !samePlace(stop.place, day.place) && mentionsPlace(text, stop.place),
+    );
+    if (elsewhere) {
+      return `day ${day.dayNumber} was headed ${day.place} but the day itself described ${elsewhere.place}`;
+    }
+  }
+
+  // A day that moves between places cannot also carry a full day of activity.
+  for (let i = 0; i < ordered.length; i += 1) {
+    if (!movesBetweenPlaces(ordered[i], ordered[i - 1])) continue;
+    if (hasFullDayActivity(ordered[i])) {
+      return `day ${ordered[i].dayNumber} has a journey in it and a full day of activity, which do not fit in one day`;
+    }
+  }
+
+  // A long journey gets a day of its own, with an honest arrival time.
+  if (startingFrom && longJourney && !/arrival time is not known/i.test(ordered[0]?.summary ?? '')) {
+    return 'day 1 did not say that the arrival time is not known';
+  }
+
+  // Every plan ends with what the traveller must check before booking.
+  const checks = plan.beforeYouBook;
+  if (!Array.isArray(checks) || checks.length === 0) return 'it did not say what to check before booking';
+  if (checks.some((item) => typeof item !== 'string' || !item.trim())) {
+    return 'the list of things to check before booking was not readable';
   }
 
   return null;
@@ -201,6 +370,16 @@ export default async function (req) {
       );
     }
 
+    // Where the trip finishes, when that is not where it began: a trip from Amman to Aqaba
+    // must not be forced into a round trip (round 3, point 4).
+    const endingAt = typeof body.endingAt === 'string' ? body.endingAt.trim() : '';
+    if (endingAt.length > MAX_ENDING_AT) {
+      return Response.json(
+        { error: `Keep the place you're leaving from to ${MAX_ENDING_AT} characters or fewer.` },
+        { status: 400 },
+      );
+    }
+
     const base44 = createClientFromRequest(req);
 
     // Every call spends the workspace's AI credits, and the page's `key` gate is in
@@ -219,7 +398,7 @@ export default async function (req) {
     // Settle whether the place exists before spending a second call on an itinerary for
     // it. Nothing is planned when it can't be confirmed: refusing is the only honest
     // answer, and the retry and validation below are untouched for real places.
-    const identified = await identifyPlace(base44, place);
+    const identified = await identifyPlace(base44, place, startingFrom);
     if (!identified || identified.isRealPlace !== true) {
       return Response.json({ error: UNKNOWN_PLACE_MESSAGE }, { status: 400 });
     }
@@ -227,19 +406,28 @@ export default async function (req) {
       typeof identified.commonName === 'string' && identified.commonName.trim()
         ? identified.commonName.trim()
         : place;
+    const longJourney = identified.journeyIsLong === true;
 
-    const prompt = buildPrompt(destination, days, month, travellers, startingFrom, needs);
+    const prompt = buildPrompt(
+      destination, days, month, travellers, startingFrom, endingAt, needs, longJourney,
+    );
 
     // One retry, then give up: a second bad answer is a real result, not something to patch.
+    // Which check failed is said in plain words, so a refusal is not a dead end.
+    let reason = null;
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const plan = await base44.asServiceRole.integrations.Core.InvokeLLM({
         prompt,
         response_json_schema: RESPONSE_SCHEMA,
       });
-      if (!planProblem(plan, days)) return Response.json({ plan });
+      reason = planProblem(plan, days, { startingFrom, longJourney });
+      if (!reason) return Response.json({ plan });
     }
 
-    return Response.json({ error: FAILURE_MESSAGE }, { status: 502 });
+    return Response.json(
+      { error: `${FAILURE_HEAD} ${reason}. Try a different length, or a different place.` },
+      { status: 502 },
+    );
   } catch (error) {
     // The caller gets a plain sentence; the detail stays in the function's own log,
     // so an internal message can never end up on a traveller's screen.

@@ -2,12 +2,17 @@
 const AI_DRAFT_NOTICE =
   "Experimental: an AI wrote this plan from scratch. Nothing in it has been checked by a person — places may be closed, travel times may be wrong, and some suggestions may not exist at all. Use it for ideas only, and please don't book from it.";
 
+// Round 3: "seven days in Jordan" and "seven days away from home" were read as the same
+// thing. The plan repeats what the number means, in one line.
+const DAYS_MEANING =
+  "These are days at your destination, from the day you arrive to the day you leave. Flights home can fall outside them.";
+
 function nightsLabel(n) {
   return `${n} night${n === 1 ? "" : "s"}`;
 }
 
 /** The AI's plan, drawn in the same visual language as the trip pages. */
-export default function AnywherePlan({ plan, startingFrom }) {
+export default function AnywherePlan({ plan, startingFrom, endingAt }) {
   // Counted from the plan itself, never taken from the model's own words.
   const totalNights = plan.stops.reduce((sum, stop) => sum + stop.nights, 0);
   const stopsLabel = `${plan.stops.length} stop${plan.stops.length === 1 ? "" : "s"}`;
@@ -22,10 +27,21 @@ export default function AnywherePlan({ plan, startingFrom }) {
         <div>
           <h2 className="text-lg font-bold text-white">{plan.tripTitle}</h2>
           <p className="text-xs text-slate-500">
-            {plan.country} · {plan.days.length} days
+            {plan.country} · {plan.days.length} days at the destination
           </p>
+          <p className="text-xs text-slate-400 mt-0.5">{DAYS_MEANING}</p>
+          {(startingFrom || endingAt) && (
+            <p className="text-xs text-slate-400 mt-1">
+              {startingFrom && !endingAt && `Starting from ${startingFrom}, finishing back there.`}
+              {startingFrom && endingAt && `Starting from ${startingFrom}, finishing in ${endingAt}.`}
+              {!startingFrom && endingAt && `Finishing in ${endingAt}.`}
+            </p>
+          )}
+          {/* We hold no schedules, so this is said plainly rather than implied (round 3). */}
           {startingFrom && (
-            <p className="text-xs text-slate-400 mt-0.5">Starting from {startingFrom}</p>
+            <p className="text-xs text-slate-500 mt-1">
+              Travel times between {startingFrom} and your destination are estimates. They haven&apos;t been checked against any flight, train or bus schedule.
+            </p>
           )}
         </div>
         <div className="pt-1 border-t border-slate-700 space-y-1">
@@ -72,6 +88,17 @@ export default function AnywherePlan({ plan, startingFrom }) {
       <div className="rounded-xl bg-slate-800 border border-slate-700 p-5 space-y-1.5">
         <h2 className="text-sm font-semibold text-slate-300">Time of year</h2>
         <p className="text-sm text-slate-300 leading-relaxed">{plan.seasonNote}</p>
+      </div>
+
+      {/* Named from the plan's own content, so it points at what this trip actually
+          depends on rather than at generic advice (round 3, point 6). */}
+      <div className="rounded-xl bg-slate-800 border border-slate-700 p-5 space-y-2">
+        <h2 className="text-sm font-semibold text-slate-300">What to check before you book</h2>
+        <ul className="space-y-1.5 list-disc pl-4">
+          {plan.beforeYouBook.map((item, i) => (
+            <li key={i} className="text-sm text-slate-300 leading-relaxed">{item}</li>
+          ))}
+        </ul>
       </div>
 
       <p className="text-center text-xs text-slate-500">

@@ -13,7 +13,7 @@ import AnywherePlan from "@/components/anywhere/AnywherePlan";
 const MIN_DAYS = 3;
 const MAX_DAYS = 30;
 
-const BLANK_FORM = { place: "", days: 7, startingFrom: "", month: "", travellers: "", needs: "" };
+const BLANK_FORM = { place: "", days: 7, startingFrom: "", endingAt: "", month: "", travellers: "", needs: "" };
 
 export default function Anywhere() {
   const [form, setForm] = useState(BLANK_FORM);
@@ -23,6 +23,7 @@ export default function Anywhere() {
   // The starting point the plan on screen was written for, so the header keeps showing
   // what it assumed even if the form is edited afterwards.
   const [planStartingFrom, setPlanStartingFrom] = useState("");
+  const [planEndingAt, setPlanEndingAt] = useState("");
   const [error, setError] = useState(null);
 
   const update = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -37,10 +38,12 @@ export default function Anywhere() {
     setPlan(null);
     try {
       const startingFrom = form.startingFrom.trim();
+      const endingAt = form.endingAt.trim();
       const response = await base44.functions.invoke("anywhereItinerary", {
         place: form.place.trim(),
         days,
         startingFrom,
+        endingAt,
         month: form.month === "" ? null : Number(form.month),
         travellers: form.travellers.trim(),
         needs: form.needs.trim(),
@@ -49,6 +52,7 @@ export default function Anywhere() {
       if (!data.plan) throw new Error(data.error || "The AI didn't send back a plan.");
       setPlan(data.plan);
       setPlanStartingFrom(startingFrom);
+      setPlanEndingAt(endingAt);
       setStatus("done");
     } catch (err) {
       setError(err?.response?.data?.error || err?.message || "Something went wrong.");
@@ -89,7 +93,9 @@ export default function Anywhere() {
           </div>
         )}
 
-        {status === "done" && plan && <AnywherePlan plan={plan} startingFrom={planStartingFrom} />}
+        {status === "done" && plan && (
+          <AnywherePlan plan={plan} startingFrom={planStartingFrom} endingAt={planEndingAt} />
+        )}
       </div>
     </div>
   );

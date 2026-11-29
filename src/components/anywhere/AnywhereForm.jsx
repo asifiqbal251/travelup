@@ -3,11 +3,27 @@ const MONTH_OPTIONS = [
   "July", "August", "September", "October", "November", "December",
 ];
 
+const MIN_DAYS = 3;
+const MAX_DAYS = 30;
+
 const fieldClass =
   "w-full border border-slate-600 rounded-lg px-4 py-3 text-sm bg-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal";
 
 /** Two required answers plus a starting point, and two more optional ones behind a toggle. */
 export default function AnywhereForm({ form, onChange, showOptional, onToggleOptional, onSubmit, canSubmit, loading }) {
+  // Below three days the button greys out with no explanation (round 3, point 7), so the
+  // reason is written next to the field instead of being left to be guessed.
+  const rawDays = String(form.days ?? "").trim();
+  const daysValue = Number(rawDays);
+  const daysProblem =
+    rawDays === "" || !Number.isInteger(daysValue)
+      ? `Enter a whole number of days, from ${MIN_DAYS} to ${MAX_DAYS}.`
+      : daysValue < MIN_DAYS
+        ? `At least ${MIN_DAYS} days. With ${daysValue} ${daysValue === 1 ? "day" : "days"} there isn't enough time at the destination to plan a trip.`
+        : daysValue > MAX_DAYS
+          ? `Up to ${MAX_DAYS} days at a time.`
+          : null;
+
   return (
     <form
       className="rounded-xl bg-slate-800 border border-slate-700 p-6 space-y-5"
@@ -37,13 +53,21 @@ export default function AnywhereForm({ form, onChange, showOptional, onToggleOpt
         <span className="text-xs font-medium text-slate-400">How many days?</span>
         <input
           type="number"
-          min={3}
-          max={30}
+          min={MIN_DAYS}
+          max={MAX_DAYS}
           value={form.days}
           onChange={(e) => onChange({ days: e.target.value })}
           className={fieldClass}
+          aria-describedby="days-meaning"
         />
-        <span className="block text-xs text-slate-500">Between 3 and 30.</span>
+        {/* Round 3: "seven days in Jordan" and "seven days away from home" were the same
+            input. These are days at the destination, and the field says so. */}
+        <span id="days-meaning" className="block text-xs text-slate-500">
+          Days at your destination, from the day you arrive to the day you leave. Flights home can fall outside these dates.
+        </span>
+        {daysProblem && (
+          <span role="alert" className="block text-xs text-amber-300">{daysProblem}</span>
+        )}
       </label>
 
       <label className="block space-y-1.5">
@@ -57,7 +81,23 @@ export default function AnywhereForm({ form, onChange, showOptional, onToggleOpt
           className={fieldClass}
         />
         <span className="block text-xs text-slate-500">
-          Optional. The first and last days become travel days. Leave blank if you&apos;re already there.
+          Optional. The first day becomes a travel and arrival day, and the last a departure day. Leave blank if you&apos;re already there.
+        </span>
+      </label>
+
+      {/* Round 3: a trip from Amman to Aqaba was being forced into a round trip. */}
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-slate-400">Leaving from, if different</span>
+        <input
+          type="text"
+          value={form.endingAt}
+          onChange={(e) => onChange({ endingAt: e.target.value })}
+          maxLength={80}
+          placeholder="e.g. Aqaba"
+          className={fieldClass}
+        />
+        <span className="block text-xs text-slate-500">
+          Optional. Fill this in if you&apos;ll head home from somewhere else, and the trip will finish there instead of back where it started.
         </span>
       </label>
 
