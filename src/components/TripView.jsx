@@ -254,6 +254,41 @@ function JumpNav({ items, activeId, onSelect, ariaLabel, level = "section" }) {
   );
 }
 
+// "Time at destination" for plans that have no Travel Fit summary. A combined
+// itinerary deliberately carries no single travel score or travel-time estimate
+// (TripDetail sets travelFit null for a planned multi-leg entry), which left the
+// strip above the tabs empty even when the result collapses to one place.
+//
+// The count is read from the itinerary actually on screen and nothing else: a day
+// holds time at a destination when it is explicitly marked isTravel === false --
+// a folded travel/activity day still counts -- while outbound, return and
+// internal transfer-only days are isTravel === true (makeTransitDay tags its
+// rows both isTravel and isTransitBoundary, so the boundary check is belt and
+// braces). No proposed allocation, preference total, dropped leg or text is
+// consulted. One entry whose flag is missing or not a boolean makes the count
+// unknowable -- an older saved trip, say -- so the summary is omitted rather
+// than shown with a number that could be wrong.
+function destinationDayCount(itinerary) {
+  if (!Array.isArray(itinerary) || itinerary.length === 0) return null;
+  if (itinerary.some((d) => !d || typeof d.isTravel !== "boolean")) return null;
+  const days = itinerary.filter((d) => d.isTravel === false && d.isTransitBoundary !== true).length;
+  return days > 0 ? days : null;
+}
+
+function TimeAtDestination({ days }) {
+  return (
+    <section aria-label="Time at destination" className="rounded-2xl bg-wn-surface-l p-4 mb-5">
+      <h3 className="font-display text-sm font-bold text-wn-text-l">Time at destination</h3>
+      <p className="text-[15px] font-medium text-wn-text-l mt-2">
+        About {days} day{days === 1 ? "" : "s"}
+      </p>
+      <p className="text-xs text-wn-text-2-l mt-1 leading-snug">
+        Counts days with time at a destination. Travel-only days are excluded.
+      </p>
+    </section>
+  );
+}
+
 // Shared Itinerary / Packing / Overview tabs. Both the live Trip Detail page and
 // the Saved Trip detail page render through this component. `travelFit` is
 // optional and, when present, renders the Travel Fit summary strip.
@@ -286,6 +321,9 @@ export default function TripView({
 
   const packingSummaries = packingCategorySummaries(packingGroups, packingState);
   const packingItems = packingSummaries.map((g) => ({ id: g.id, label: g.category, filled: g.allPacked }));
+
+  // Fallback only: wherever Travel Fit exists its own estimate is the one shown.
+  const destinationDays = travelFit ? null : destinationDayCount(itinerary);
 
   // B1: suppress scroll-spy during programmatic smooth-scroll so the
   // click's optimistic active-state is never overwritten by an intermediate
@@ -427,7 +465,7 @@ export default function TripView({
 
   return (
     <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-      {travelFit && (
+      {travelFit ? (
         <div className="mb-6">
           <TravelFit
             prac={travelFit}
@@ -438,6 +476,12 @@ export default function TripView({
             }}
           />
         </div>
+      ) : (
+        destinationDays !== null && (
+          <div className="mb-6">
+            <TimeAtDestination days={destinationDays} />
+          </div>
+        )
       )}
       {/* L1/L2/L3 sticky stack: all three bars share the content column's own
           left/right edges (no -mx-4 bleed) so nothing below L1 can render
