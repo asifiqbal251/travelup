@@ -4,8 +4,10 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 // AI. Nothing is stored. The plan is checked for internal consistency before it is
 // returned, and a plan that fails the checks is refused rather than repaired.
 //
-// The endpoint is called from the key-gated /anywhere experiment page, so it validates
-// its own input and requires a signed-in caller before spending any AI credits.
+// The endpoint is called from the /anywhere experiment page, which sits behind the invited
+// planner gate. That gate is in the browser, so it protects nothing here: the function
+// validates its own input, and requires a signed-in caller who is an admin or an invited
+// tester, before spending any AI credits.
 
 const MIN_DAYS = 3;
 const MAX_DAYS = 30;
@@ -13,6 +15,28 @@ const MAX_PLACE = 80;
 const MAX_TRAVELLERS = 40;
 const MAX_STARTING_FROM = 80;
 const MAX_ENDING_AT = 80;
+
+// Who may use this experiment: the owner's standing rule is the same people who may open
+// the invited Door 2 planner, an admin or one of the invited testers. This mirrors
+// INVITED_PLANNER_EMAILS in src/lib/betaAccess.js. The copy is local because a function is
+// deployed on its own and reaching up into src/ would make that fragile; the focused tests
+// assert the two lists are identical.
+const INVITED_PLANNER_EMAILS = [
+  'asif.iqbal@mail.mcgill.ca',
+  'backstage.innovators@gmail.com',
+];
+
+/**
+ * True when this caller may use the experiment. A missing caller never passes and an
+ * unreadable identity fails closed. Emails are trimmed and compared case-insensitively,
+ * exactly as betaAccess.js does.
+ */
+function canUseInvitedPlanner(user) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  const email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+  return email !== '' && INVITED_PLANNER_EMAILS.includes(email);
+}
 
 // planProblem returns a plain sentence for the check that failed, so a refusal tells the
 // traveller what went wrong instead of leaving them at a dead end (round 3, point 5).
@@ -149,7 +173,9 @@ function buildPrompt(place, days, month, travellers, startingFrom, endingAt, nee
     '- "stops" lists the places the traveller sleeps in, in order, and "nights" counts nights in a bed only.',
     `- Nights in a bed, plus any night spent travelling, must add up to exactly ${days - 1}: a ${days}-day trip from arrival to departure has ${days - 1} nights.`,
     '- If a night is spent on an overnight flight, train or bus, write the words "night in transit" in that day\'s summary and do not count that night in any stop\'s nights.',
-    '- Each day\'s "place" must be one of the stops, and the days must visit the stops in the order the stops are listed.',
+    '- Each day\'s "place" must be one of the stops, and the days must visit the stops in the order they are listed, one stay at a time.',
+    '- If the trip goes back to a place it has already stayed in, list that place again as its own later stop with its own nights: Amman, Petra, Amman is three stops, not one.',
+    '- If the last day leaves from a city the trip does not sleep in (flying home from the city it arrived in, for example), list that city as the final stop with "nights": 0.',
     '- Never put a full-day activity on a day that also moves between stops: no long hike, trek or summit on a travel day.',
     ...requirements,
     ...journey,
@@ -187,6 +213,25 @@ function samePlace(a, b) {
   const y = normalizePlace(b);
   if (!x || !y) return false;
   return x === y || x.includes(y) || y.includes(x);
+}
+
+/**
+ * The index of the stop a day's place names, searching from `from` (inclusive), or -1.
+ * Exact normalized names win over looser ones across the whole range, so a stop whose name
+ * sits inside another ("San Juan" inside "San Juan del Sur") cannot mask the stop actually
+ * listed. `from` is what lets a return to an earlier city find its own later visit.
+ */
+function matchStop(stops, place, from) {
+  const norm = normalizePlace(place);
+  if (!norm) return -1;
+  const start = Math.max(0, from);
+  for (let i = start; i < stops.length; i += 1) {
+    if (normalizePlace(stops[i].place) === norm) return i;
+  }
+  for (let i = start; i < stops.length; i += 1) {
+    if (samePlace(place, stops[i].place)) return i;
+  }
+  return -1;
 }
 
 /** Whether a piece of prose names a place. */
@@ -277,16 +322,33 @@ function planProblem(plan, days, options = {}) {
     return 'the nights did not add up to the length of the trip';
   }
 
-  // Every day sits in a stop, and the days follow the stops in order (round 3: a Day 9
-  // headed "Amman" that described a morning in Madaba).
+  // Every day sits in a stop, and the days walk the stops in order one visit at a time.
+  // Each listed visit is consumed once, so a trip that comes back to a city it has already
+  // stayed in lists that city a second time and the return consumes the later visit.
+  // Matching every day against the first stop of that name made a correct round trip
+  // impossible to express: Muse round 4's nine days in Jordan from Vancouver failed twice
+  // with "the days did not follow the order of the stops" (Amman, Petra, Amman).
   const visited = new Set();
-  let furthest = -1;
+  let visit = -1;
   for (const day of ordered) {
-    const index = stops.findIndex((stop) => samePlace(day.place, stop.place));
-    if (index === -1) return `day ${day.dayNumber} was set in a place the plan never stays in`;
-    if (index < furthest) return 'the days did not follow the order of the stops';
-    furthest = index;
-    visited.add(index);
+    // The day names the visit the trip is already in, so it belongs to that occurrence.
+    if (visit !== -1 && matchStop(stops, day.place, visit) === visit) {
+      visited.add(visit);
+      continue;
+    }
+    const next = matchStop(stops, day.place, visit + 1);
+    if (next === -1) {
+      const earlier = matchStop(stops, day.place, 0);
+      if (earlier === -1) return `day ${day.dayNumber} was set in a place the plan never stays in`;
+      // A place the trip has already left, with no later stay listed for it: either the
+      // days run backwards, or the return was never declared as a visit of its own.
+      return `day ${day.dayNumber} went back to ${stops[earlier].place}, but the stops never list a later stay there`;
+    }
+    // A visit with nights in it is a stay: the days cannot jump over it.
+    const skipped = stops.findIndex((stop, i) => i > visit && i < next && stop.nights > 0);
+    if (skipped !== -1) return `it skipped the stay in ${stops[skipped].place}`;
+    visit = next;
+    visited.add(visit);
   }
   const unvisited = stops.findIndex((stop, index) => stop.nights > 0 && !visited.has(index));
   if (unvisited !== -1) return `it stayed in ${stops[unvisited].place} without ever spending a day there`;
@@ -395,6 +457,13 @@ export default async function (req) {
       return Response.json({ error: 'Sign in to use the Anywhere experiment.' }, { status: 401 });
     }
 
+    // Signed in is not the same as invited. This experiment is for the owner's invited
+    // testers and admins, the same people who may open the Door 2 planner, and the decision
+    // is made from the server's own view of the caller before any AI call is made.
+    if (!canUseInvitedPlanner(caller)) {
+      return Response.json({ error: 'Invited testing only.' }, { status: 403 });
+    }
+
     // Settle whether the place exists before spending a second call on an itinerary for
     // it. Nothing is planned when it can't be confirmed: refusing is the only honest
     // answer, and the retry and validation below are untouched for real places.
@@ -413,15 +482,19 @@ export default async function (req) {
     );
 
     // One retry, then give up: a second bad answer is a real result, not something to patch.
-    // Which check failed is said in plain words, so a refusal is not a dead end.
+    // The retry is told which check the first draft failed, because that is the only thing
+    // it can act on. Which check failed is said in plain words to the traveller too, so a
+    // refusal is not a dead end either.
     let reason = null;
+    let attemptPrompt = prompt;
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const plan = await base44.asServiceRole.integrations.Core.InvokeLLM({
-        prompt,
+        prompt: attemptPrompt,
         response_json_schema: RESPONSE_SCHEMA,
       });
       reason = planProblem(plan, days, { startingFrom, longJourney });
       if (!reason) return Response.json({ plan });
+      attemptPrompt = `${prompt}\n\nThe previous draft was rejected because ${reason}. Write the whole itinerary again and fix that.`;
     }
 
     return Response.json(
