@@ -72,6 +72,19 @@ function DurationNotice({ requested }) {
   );
 }
 
+// Both duration controls count the whole vacation — the outbound and return days are
+// part of the number picked here, and the itinerary only spends part of it at the
+// destination. Said beside each picker, before the traveller commits, so the meaning is
+// clear before generation rather than only in the finished plan. One component so the
+// two paths cannot drift apart.
+function DurationHint() {
+  return (
+    <p className="mt-4 mx-auto max-w-[420px] text-[13px] text-wn-text-3 text-center leading-relaxed">
+      Include your travel days to and from the destination.
+    </p>
+  );
+}
+
 // ---- Main page ----
 
 export default function DoorB() {
@@ -541,6 +554,7 @@ function DaysStep({ pendingMultiDests, onContinue, days, onDays, chosen = true, 
         carried={lengthExplicit}
         onSelect={(n) => { onDays(n); setTooShort(false); }}
       />
+      <DurationHint />
 
       {tooShort && (
         <div className="mt-5 rounded-xl bg-wn-surface border border-wn-line px-4 py-3 text-[13px] text-wn-text-2 text-center">
@@ -688,6 +702,7 @@ function EssentialsStep({ dest, multiLegs, answers, minDaysWarning, setField, on
             carried={carriedDays}
             onSelect={(n) => { setField("travelDays", n); onLengthChosen?.(); }}
           />
+          <DurationHint />
         </EssentialSection>
       )}
 
