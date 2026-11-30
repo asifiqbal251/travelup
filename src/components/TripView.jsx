@@ -484,6 +484,7 @@ export default function TripView({
             travelTimeText={
               planScope && planScope.travelTimeUnknown ? UNKNOWN_ORIGIN_TRAVEL_TIME : undefined
             }
+            hideTravelMode={!!(planScope && planScope.hideTravelMode)}
           />
         </div>
       ) : (
@@ -547,7 +548,7 @@ export default function TripView({
       <TabsContent value="overview" className="mt-6">
         {/* C3 sentinel */}
         <div id="tab-top-overview" style={{ scrollMarginTop: scrollOffset + 12, height: 0 }} />
-        <OverviewView display={display} scrollOffset={scrollOffset} flags={overviewFlags} travelFit={travelFit} />
+        <OverviewView display={display} scrollOffset={scrollOffset} flags={overviewFlags} travelFit={travelFit} planScope={planScope} />
       </TabsContent>
     </Tabs>
   );
@@ -734,7 +735,7 @@ function TripBudgetContent({ display, travelFit }) {
 // Overview: four titled cards (Summary, Budget, Travel essentials, Visa & entry).
 // The Budget card guards on flags.budget; the other three are always rendered
 // when the tab is active (each content component is empty-safe).
-function OverviewView({ display, scrollOffset, flags, travelFit }) {
+function OverviewView({ display, scrollOffset, flags, travelFit, planScope }) {
   return (
     <div className="space-y-3">
       {flags.summary && (
@@ -742,7 +743,13 @@ function OverviewView({ display, scrollOffset, flags, travelFit }) {
           <div className="space-y-5">
             <p className="text-wn-text-l/80 leading-relaxed">{display.intro}</p>
             <div>
-              <h4 className="font-display font-bold text-wn-text-l mb-3">Top experiences</h4>
+              {/* The record's own highlights, not this plan's days. On a scoped
+                  plan the heading says so, so a Tokyo-only trip never sells the
+                  catalogue's Kyoto entries as activities it has scheduled. The
+                  data is untouched — only what the section claims to be. */}
+              <h4 className="font-display font-bold text-wn-text-l mb-3">
+                {planScope ? "Catalogue highlights" : "Top experiences"}
+              </h4>
               <ul className="space-y-2 text-sm text-wn-text-l/80">
                 {(display.topExperiences || []).map((e, i) => (
                   <li key={i} className="flex gap-2"><span className="text-wn-text-l/40">•</span>{e}</li>

@@ -216,7 +216,8 @@ test('the same record under a different id renders the default plan, so the asse
   );
   await screen.findByRole('button', { name: 'Save itinerary' }, { timeout: 10000 });
 
-  const opened = await expandEveryDay(userEvent.setup());
+  const user = userEvent.setup();
+  const opened = await expandEveryDay(user);
   const shown = allText(opened);
   assert.ok(shown.includes('Himeji & Kobe day trip'), 'the default plan still ranks Himeji & Kobe in');
   assert.ok(shown.includes('Return to Osaka'), 'the default plan still shows the Osaka return it never established');
@@ -226,6 +227,10 @@ test('the same record under a different id renders the default plan, so the asse
     false,
     'a record that is not the reviewed route gets no scope statement'
   );
+
+  await user.click(screen.getByRole('tab', { name: 'Overview' }));
+  assert.ok(screen.getByText('Top experiences'), 'a record that is not the reviewed route keeps the ordinary heading');
+  assert.equal(screen.queryByText('Catalogue highlights'), null);
 });
 
 // ---- Launch copy: the page states the scope of the plan it generated ----
@@ -299,4 +304,55 @@ test('known origin (Vancouver, 7 days): the estimate is kept and appears at most
     if (count === 1) cardsWithEstimate += 1;
   }
   assert.ok(cardsWithEstimate > 0, 'the estimate still appears on the travel days');
+});
+
+// ---- Review corrections: the 8-day intercity copy, the 4-day travel-only
+// plan, and what the Overview claims its highlights are ----
+
+// 8 days reaches Tokyo and Hakone. The record's Tokyo–Kyoto rail note is not a
+// journey this plan makes, and "both cities" is not true of Tokyo and Hakone, so
+// neither may be shown. The gate is the plan's own bases, never the note's prose.
+test('8 days, no departure city: Tokyo and Hakone, with no Tokyo–Kyoto rail copy and no "both cities"', async () => {
+  const { user } = await openTrip({ days: 8 });
+  const opened = await expandEveryDay(user);
+  const page = document.body.textContent;
+
+  assert.equal(opened.headers.length, 8, 'the calendar days are kept');
+  assert.match(page, /This plan covers Tokyo and Hakone\./, 'the scope states the bases it actually uses');
+  assert.match(page, /Kyoto and Osaka are not on this itinerary\./, 'and the places it leaves out');
+
+  assert.equal(page.includes('between Tokyo and Kyoto'), false, 'no Tokyo–Kyoto note on a plan that never reaches Kyoto');
+  assert.equal(page.includes('Shinkansen'), false, 'and no rail guidance for a journey it does not make');
+  assert.equal(page.includes('both cities'), false, 'the record\'s two-city local note is not shown');
+  assert.match(page, /Local transport covers Tokyo and Hakone/, 'neutral local guidance names the plan\'s own bases');
+});
+
+// 4 days with no departure city is travel from end to end: there is no base at
+// all, which used to return no scope and so let the origin-unknown planning
+// figure — and a travel mode — be presented as this plan's.
+test('4 days, no departure city: a travel-only plan says so, with no numeric hours and no promised mode', async () => {
+  const { user } = await openTrip({ days: 4 });
+  const opened = await expandEveryDay(user);
+  const page = document.body.textContent;
+
+  assert.equal(opened.headers.length, 4, 'the calendar days are kept');
+  assert.match(page, /This plan reserves its days for travel\./, 'the scope states the plan it generated');
+  assert.match(page, /Travel time depends on where you start\./, 'the no-origin guard is retained');
+
+  assert.equal(page.includes('hours each way'), false, 'no numeric duration is promised');
+  assert.equal(page.includes('25 hours'), false, 'and not the conservative planning figure either');
+  assert.equal(page.includes("How you'll travel"), false, 'no mode is promised on a plan with no destination day');
+  assert.equal(page.includes('both cities'), false);
+  assert.equal(page.includes('between Tokyo and Kyoto'), false);
+});
+
+// The catalogue's highlights are the record's, not the plan's days: on a scoped
+// plan the section says so, and the data itself is untouched.
+test('the Overview calls the record\'s highlights "Catalogue highlights" on a scoped plan', async () => {
+  const { user, screen } = await openTrip({ days: 7 });
+  await user.click(screen.getByRole('tab', { name: 'Overview' }));
+
+  assert.ok(screen.getByText('Catalogue highlights'), 'a scoped plan labels them as the catalogue\'s');
+  assert.equal(screen.queryByText('Top experiences'), null, 'they are not presented as activities this plan scheduled');
+  assert.ok(screen.getByText('Temple districts'), 'the catalogue data itself is unchanged');
 });

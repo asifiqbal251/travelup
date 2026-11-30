@@ -21,6 +21,9 @@ const formatList = (items) =>
 /** Shown in Travel Fit when no usable departure city was given. */
 export const UNKNOWN_ORIGIN_TRAVEL_TIME = "Travel time depends on where you start.";
 
+/** Coverage for a plan that reaches no destination at all — every day is travel. */
+export const TRAVEL_ONLY_COVERAGE = "This plan reserves its days for travel.";
+
 /**
  * @param {object}  args
  * @param {object}  args.route       resolved Japan route, or null
@@ -40,7 +43,25 @@ export function japanPlanScope({ route, itinerary, display, knownOrigin }) {
     if (!day || day.isTravel) continue;
     if (day.location && !bases.includes(day.location)) bases.push(day.location);
   }
-  if (!bases.length) return null;
+  const travelTimeUnknown = knownOrigin === false;
+
+  // No day at any destination: nothing here is a base, so the record's two-city
+  // local and intercity copy describes places the plan never reaches, and its
+  // travel mode is a catalogue attribute rather than something this plan does.
+  // Coverage states the plan instead of returning no scope at all — returning
+  // null let the origin-unknown planning figure through as if it were a route.
+  if (!bases.length) {
+    return {
+      coverage: { summary: TRAVEL_ONLY_COVERAGE, route: null, missing: null },
+      travelNotes: {
+        airportTransferNote: display.airportTransferNote,
+        localTransportNote: null,
+        intercityNote: null
+      },
+      travelTimeUnknown,
+      hideTravelMode: true
+    };
+  }
 
   // Every place the reviewed route knows, in route order, minus the ones this
   // plan reaches. A day trip (Nikko, Nara, Himeji) is authored as its base city,
@@ -65,21 +86,24 @@ export function japanPlanScope({ route, itinerary, display, knownOrigin }) {
 
   const travelNotes = {
     airportTransferNote: display.airportTransferNote,
-    localTransportNote: display.localTransportNote,
-    intercityNote: display.intercityNote
+    // The record's local note is written for its two cities ("both cities"),
+    // which is untrue of any plan that does not visit exactly those two: a single
+    // base, and equally a three- or four-base trip. The plan's own bases replace
+    // it, in its own words.
+    localTransportNote:
+      bases.length === 1 && bases[0] === route.firstBase
+        ? `Subway and bus networks cover ${bases[0]}; an IC card keeps fares simple.`
+        : `Local transport covers ${formatList(bases)}; check current options for the areas you visit.`,
+    // The record's intercity note describes one journey between the two cities
+    // its name carries. It is offered only when the plan establishes both of
+    // them, checked against the itinerary's own bases — never inferred from the
+    // note's wording, and never on a plan that reaches a different pair (Tokyo
+    // and Hakone), where that rail line is not the journey the traveller makes.
+    intercityNote:
+      Array.isArray(route.intercityPair) && route.intercityPair.every((place) => bases.includes(place))
+        ? display.intercityNote
+        : null
   };
 
-  // A single base makes the record's two-city guidance untrue: "both cities" and
-  // a Tokyo–Kyoto train describe journeys this plan does not make. The base's own
-  // local options replace it, and the intercity row goes. Multi-base plans keep
-  // the record's guidance, which is what a Tokyo–Hakone–Kyoto–Osaka trip uses.
-  if (bases.length === 1) {
-    travelNotes.localTransportNote =
-      bases[0] === route.firstBase
-        ? `Subway and bus networks cover ${bases[0]}; an IC card keeps fares simple.`
-        : `Local transport covers ${bases[0]}; check current options for the areas you visit.`;
-    travelNotes.intercityNote = null;
-  }
-
-  return { coverage, travelNotes, travelTimeUnknown: knownOrigin === false };
+  return { coverage, travelNotes, travelTimeUnknown, hideTravelMode: false };
 }

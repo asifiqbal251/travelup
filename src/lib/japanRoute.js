@@ -65,6 +65,11 @@ export function resolveJapanRoute(dest) {
   return {
     firstBase: entries[0].base,
 
+    // The two cities the record's own intercity note connects — the pair its name
+    // carries. Authored here so the page can gate that note on a plan that
+    // actually establishes both, without ever reading the note's wording.
+    intercityPair: ["Tokyo", "Kyoto"],
+
     // The reviewed order, as templates. The day budget still comes from the
     // caller, so a short trip takes the front of the route and a long one takes
     // more of it — never a day from further along before its base exists.

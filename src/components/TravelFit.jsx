@@ -15,7 +15,7 @@ const BADGE = {
 // no usable departure city: the conservative planning figure there is not a
 // route estimate, so it is never presented as one. Every other caller omits it
 // and sees the existing numeric line.
-export default function TravelFit({ prac, prefs, notes, travelTimeText }) {
+export default function TravelFit({ prac, prefs, notes, travelTimeText, hideTravelMode }) {
   if (!prac) return null;
   const badge = BADGE[prac.level] || BADGE.Practical;
   const rounded = roundedTravelHours(prac.oneWayHours);
@@ -46,10 +46,14 @@ export default function TravelFit({ prac, prefs, notes, travelTimeText }) {
         </span>
       </div>
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-6">
-        <div className="min-w-0 sm:col-span-2">
-          <dt className="text-[11px] uppercase tracking-wide text-wn-text-2-l">How you'll travel</dt>
-          <dd className="text-[15px] font-medium text-wn-text-l mt-1">{mode}</dd>
-        </div>
+        {/* Omitted on a plan with no day at the destination: the mode is a
+            catalogue attribute, not something that plan does. */}
+        {!hideTravelMode && (
+          <div className="min-w-0 sm:col-span-2">
+            <dt className="text-[11px] uppercase tracking-wide text-wn-text-2-l">How you'll travel</dt>
+            <dd className="text-[15px] font-medium text-wn-text-l mt-1">{mode}</dd>
+          </div>
+        )}
         <div className="min-w-0">
           <dt className="text-[11px] uppercase tracking-wide text-wn-text-2-l">Travel time</dt>
           <dd className="text-[15px] font-medium text-wn-text-l mt-1">{eachWay}</dd>
