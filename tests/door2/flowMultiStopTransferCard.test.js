@@ -254,15 +254,11 @@ test('TripView (coordinates present): clicking the transfer card open shows from
   const byId = { lima: LIMA, cusco: CUSCO, huaraz: HUARAZ };
   const shownLegs = result.legDays.map((l) => ({ destinationId: l.destinationId, days: l.days, name: byId[l.destinationId].name }));
 
-  const { user, container } = await renderTripView(result.days, shownLegs, byId[shownLegs[0].destinationId]);
+  const { user } = await renderTripView(result.days, shownLegs, byId[shownLegs[0].destinationId]);
 
-  // The count the traveller sees is unchanged: one card per stitched day.
-  assert.equal(
-    container.querySelectorAll('button[aria-controls^="day-"]').length,
-    result.days.length,
-    'every stitched day still renders as a card'
-  );
-
+  // The day accounting the traveller sees is unchanged: later legs start
+  // collapsed, but the transfer day itself is always rendered, at its own
+  // sequential day number in the stitched itinerary.
   const transfer = transferDays(result.days)[0];
   const seamIndex = result.legDays.findIndex((l) => l.destinationId === transfer.legDestinationId) - 1;
   const from = byId[result.legDays[seamIndex].destinationId];
@@ -270,6 +266,9 @@ test('TripView (coordinates present): clicking the transfer card open shows from
 
   const row = await openDay(user, transfer.day);
   const card = row.textContent;
+
+  // The transfer day keeps its own place in the stitched itinerary.
+  assert.ok(card.includes(`Day ${transfer.day}`), `the card must keep day number ${transfer.day}`);
 
   // From → to, plainly.
   assert.ok(card.includes(`${from.name} → ${to.name}`), `the card must name ${from.name} → ${to.name}`);
@@ -291,11 +290,14 @@ test('TripView (coordinates present): clicking the transfer card open shows from
   assert.ok(row.querySelector('.lucide-arrow-right-left'), 'the transfer day marker must be mode-neutral');
   assert.equal(row.querySelector('.lucide-plane-takeoff'), null, 'the transfer day must not show a plane');
 
-  // Other icons are preserved: any travel day that is not a stitch keeps the plane.
-  const otherTravelDay = result.days.find((d) => d.isTravel && !d.isTransitBoundary);
-  if (otherTravelDay) {
-    const otherRow = document.getElementById(`day-${otherTravelDay.day}`);
-    assert.ok(otherRow.querySelector('.lucide-plane-takeoff'), 'non-stitched travel days keep the plane icon');
+  // Other icons are preserved: a travel day that is not a stitch keeps the plane.
+  // (Only the rendered ones can be inspected -- later legs start collapsed.)
+  const otherTravelRow = result.days
+    .filter((d) => d.isTravel && !d.isTransitBoundary)
+    .map((d) => document.getElementById(`day-${d.day}`))
+    .find(Boolean);
+  if (otherTravelRow) {
+    assert.ok(otherTravelRow.querySelector('.lucide-plane-takeoff'), 'non-stitched travel days keep the plane icon');
   }
 });
 
