@@ -306,6 +306,15 @@ test('folded travel slots never offer a whole-day swap', () => {
   assert.equal(six[six.length - 1].optionalSwap, null, 'no excursion swap on a travel slot');
   assert.equal(JSON.stringify(six).includes('Swap for'), false);
 
+  // The rule itself still stands — only the travel slot declines to use it.
+  const route = M.resolveJapanRoute(japanDestination());
+  const sixSelected = route.ordered.slice(0, 6);
+  assert.match(
+    route.swapText(route.ordered[5], sixSelected),
+    /Fushimi Inari & Nara/,
+    'a same-base alternative is still a fair swap on a full day'
+  );
+
   for (const days of [3, 5, 12, 14]) {
     const itinerary = build({ days, origin: TOKYO });
     assert.equal(itinerary[0].optionalSwap, null, `${days} days: no swap on the arrival slot`);
