@@ -11,7 +11,7 @@
 // (planScope), that scope names the draft, so a Tokyo-only plan is never
 // labelled with the whole catalogue entry.
 import { nameWithCountry } from "@/lib/destinationLabel";
-import { iso2CodesForCountry } from "@/lib/countryFlag";
+import { resolveCountryCodes } from "@/lib/countryFlag";
 
 export const DRAFT_KIND = "wherenova.trip-draft";
 export const DRAFT_SCHEMA_VERSION = 1;
@@ -19,30 +19,44 @@ export const DRAFT_SOURCE = "curated";
 
 export const MAX_DRAFT_DAYS = 30;
 export const MAX_TITLE_LENGTH = 120;
-export const MAX_DAY_TITLE_LENGTH = 160;
+// The receiver's own limit for a day title, so a reviewed title is never
+// truncated to something the organizer would have accepted in full.
+export const MAX_DAY_TITLE_LENGTH = 200;
 export const MAX_OVERNIGHT_LENGTH = 120;
 
 // Outbound and return titles are built as "<Label>: <origin> → <destination>",
-// so the traveller's own starting city rides along in them. Those two become
-// neutral labels instead.
+// so the traveller's own starting city rides along in them. Those categories
+// become the explicit labels below. A folded return day carries the same
+// origin-bearing title while flagged as an activity day, so this matches the
+// title's shape rather than the travel flag.
 const ORIGIN_BEARING_TITLE = /^(outbound|return)\b/i;
+const OUTBOUND_LABEL = "Outbound travel";
+const RETURN_LABEL = "Return travel";
+const TRAVEL_DAY_LABEL = "Travel day";
 
 function clamp(value, max) {
   const s = String(value ?? "").trim();
   return s.length <= max ? s : s.slice(0, max).trimEnd();
 }
 
-/** Uppercase two-letter codes from the reviewed country map, deduped in order. */
-export function normalizeCountryCodes(countries) {
+/**
+ * The draft's country codes: every distinct country component resolved through
+ * the reviewed map, or null when one of them cannot be. The receiver requires at
+ * least one code and expects the trip's countries, so a partial set is declined
+ * rather than exported.
+ */
+export function draftCountryCodes(countries) {
   const list = Array.isArray(countries) ? countries : [countries];
   const codes = [];
   for (const country of list) {
-    for (const code of iso2CodesForCountry(country)) {
+    const { codes: resolved, unresolved } = resolveCountryCodes(country);
+    if (unresolved.length) return null;
+    for (const code of resolved) {
       const upper = String(code).toUpperCase();
       if (/^[A-Z]{2}$/.test(upper) && !codes.includes(upper)) codes.push(upper);
     }
   }
-  return codes;
+  return codes.length ? codes : null;
 }
 
 /**
@@ -67,37 +81,49 @@ export function draftTitle({ display, planScope, legs }) {
 }
 
 /**
- * A place the day positively confirms it sleeps in, or null. Only a plain place
- * name qualifies: transit, "home", a journey and a multi-place catalogue label
- * (which is a title, not a place) are all omitted rather than guessed at.
+ * A place the day positively confirms it sleeps in, or null.
+ *
+ * Read only from the itinerary's own structured place field, which the authored
+ * route sets from reviewed metadata. The day's display prose (`overnight`) is
+ * never parsed: it mixes transit wording, catalogue titles and the traveller's
+ * own city, so a day without the structured field exports no place at all.
  */
 function draftOvernight(day) {
-  const raw = typeof day?.overnight === "string" ? day.overnight.trim() : "";
+  const raw = typeof day?.overnightPlace === "string" ? day.overnightPlace.trim() : "";
   if (!raw) return null;
-  const match = raw.match(/^Overnight in (.+)\.$/);
-  const place = (match ? match[1] : raw).trim();
-  if (!place || /transit|home|→/i.test(place)) return null;
-  if (/[,&]/.test(place)) return null;
-  return clamp(place, MAX_OVERNIGHT_LENGTH) || null;
-}
-
-/** One day's title, with any traveller origin replaced by a neutral label. */
-function draftDayTitle(day, index, total) {
-  // A stitched internal transfer already names its two stops from structured
-  // leg data and carries no estimate, so its title is used as it stands.
-  if (day?.isTransitBoundary) return clamp(day.title, MAX_DAY_TITLE_LENGTH);
-  if (day?.isTravel) {
-    const title = String(day.title || "").trim();
-    if (ORIGIN_BEARING_TITLE.test(title)) {
-      return /^outbound/i.test(title) ? "Outbound travel" : "Return travel";
-    }
-    if (title) return clamp(title, MAX_DAY_TITLE_LENGTH);
-    return index === 0 ? "Outbound travel" : index === total - 1 ? "Return travel" : "Travel day";
-  }
-  return clamp(day?.title, MAX_DAY_TITLE_LENGTH);
+  if (/[,&→]/.test(raw) || /^(in transit|home)$/i.test(raw)) return null;
+  return clamp(raw, MAX_OVERNIGHT_LENGTH) || null;
 }
 
 /**
+ * One day's title. Only a curated activity title and a stitched transfer's
+ * structured stop names are exported as they stand; any travel category whose
+ * copy this module does not own becomes an explicit safe label.
+ */
+function draftDayTitle(day) {
+  const raw = String(day?.title ?? "").trim();
+  // A stitched internal transfer already names its two stops from structured
+  // leg data and carries no estimate, so its title is used as it stands.
+  if (day?.isTransitBoundary) return clamp(raw, MAX_DAY_TITLE_LENGTH) || TRAVEL_DAY_LABEL;
+  if (ORIGIN_BEARING_TITLE.test(raw)) {
+    return /^outbound/i.test(raw) ? OUTBOUND_LABEL : RETURN_LABEL;
+  }
+  // Any other place-to-place title is movement copy that may carry the
+  // traveller's own starting city, so it never leaves in the draft.
+  if (raw.includes("→")) return TRAVEL_DAY_LABEL;
+  // A travel day with no title of its own still says what it is.
+  if (!raw) return day?.isTravel ? TRAVEL_DAY_LABEL : "";
+  return clamp(raw, MAX_DAY_TITLE_LENGTH);
+}
+
+/**
+ * Build the draft, or decline.
+ *
+ * Declines (`ok: false`, nothing offered to the traveller) when the plan has no
+ * days or more than 30, when it has no title, or when its countries cannot be
+ * fully resolved to codes — the receiver requires at least one code and expects
+ * every country of the trip, so a partial country set is never exported.
+ *
  * @param {object} args
  * @param {string} args.title      trip title (see draftTitle)
  * @param {Array}  args.countries  reviewed country strings for this result
@@ -111,6 +137,12 @@ export function buildTripDraft({ title, countries, itinerary }) {
   const draftTitleText = clamp(title, MAX_TITLE_LENGTH);
   if (!draftTitleText) return { ok: false };
 
+  // The receiver requires at least one country code and expects every country of
+  // the trip; a trip whose country is not fully in the reviewed map is declined
+  // here rather than sent incomplete.
+  const countryCodes = draftCountryCodes(countries);
+  if (!countryCodes) return { ok: false };
+
   return {
     ok: true,
     draft: {
@@ -118,13 +150,13 @@ export function buildTripDraft({ title, countries, itinerary }) {
       schemaVersion: DRAFT_SCHEMA_VERSION,
       source: DRAFT_SOURCE,
       title: draftTitleText,
-      countryCodes: normalizeCountryCodes(countries),
+      countryCodes,
       days: days.map((day, index) => {
         const entry = {
           // Contiguous from 1 in the order shown — travel days included, so the
           // organizer's day count matches the plan's.
           day: index + 1,
-          title: draftDayTitle(day, index, days.length) || `Day ${index + 1}`
+          title: draftDayTitle(day) || `Day ${index + 1}`
         };
         const overnightPlace = draftOvernight(day);
         if (overnightPlace) entry.overnightPlace = overnightPlace;

@@ -24,6 +24,7 @@ import {
 } from './helpers/domHarness.js';
 import { JAPAN_ID, japanDestination } from './fixtures/japanRoute.js';
 import { CUSCO, HUARAZ, LIMA, PERU_CATALOGUE } from './fixtures/peruCombine.js';
+import { KENYA, UNMAPPED } from './fixtures/countryFixtures.js';
 
 const PREFS = {
   residenceCountry: 'Canada',
@@ -195,6 +196,10 @@ test('14-day curated Combine: the retained result downloads with its stops and t
   for (const entry of draft.days) {
     if (entry.overnightPlace) assert.ok(names.includes(entry.overnightPlace), entry.overnightPlace);
   }
+  // The stitcher carries no structured overnight place, so none is exported —
+  // a day's display prose is never parsed for one.
+  assert.equal(draft.days.some((d) => d.overnightPlace !== undefined), false);
+
   const json = JSON.stringify(draft);
   assert.equal(json.includes('Testville'), false, 'the origin never leaves the planner');
 });
@@ -215,4 +220,40 @@ test('pending result: the control is absent until the trip has actually been bui
 
   await screen.findByRole('button', { name: 'Save itinerary' }, { timeout: 10000 });
   assert.ok(screen.getByRole('button', DOWNLOAD), 'and it appears once the result is on screen');
+});
+
+test('country support: a resolved country exports, an unmapped one declines cleanly', async () => {
+  const { render, screen, cleanup, userEvent } = await testingLibrary();
+
+  // Kenya resolves through the reviewed map, so the trip is draftable.
+  cleanup();
+  resetLocation('/trip');
+  clearStorage();
+  harness.getDestination = () => KENYA;
+  M.setPrefs({ ...PREFS, travelDays: 7 });
+  M.setSelectedDestinationId(KENYA.id);
+  render(renderTrip());
+  await screen.findByRole('button', { name: 'Save itinerary' }, { timeout: 10000 });
+
+  const capture = captureDownload();
+  try {
+    await userEvent.setup().click(screen.getByRole('button', DOWNLOAD));
+  } finally {
+    capture.restore();
+  }
+  const kenya = JSON.parse(await capture.blobs[0].text());
+  assert.deepEqual(kenya.countryCodes, ['KE'], 'the reviewed mapping resolves Kenya');
+  assert.ok(kenya.days.length >= 1);
+
+  // A country the reviewed map cannot resolve: the page still works normally and
+  // the handoff is simply not offered, rather than shipping an empty code list.
+  cleanup();
+  resetLocation('/trip');
+  clearStorage();
+  harness.getDestination = () => UNMAPPED;
+  M.setPrefs({ ...PREFS, travelDays: 7 });
+  M.setSelectedDestinationId(UNMAPPED.id);
+  render(renderTrip());
+  await screen.findByRole('button', { name: 'Save itinerary' }, { timeout: 10000 });
+  assert.equal(screen.queryByRole('button', DOWNLOAD), null, 'an unsupported result declines cleanly');
 });

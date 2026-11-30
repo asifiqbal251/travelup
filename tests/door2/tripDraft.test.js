@@ -79,12 +79,32 @@ const draftFor = (itinerary, title = 'Tokyo, Japan', countries = ['Japan']) => {
   return result.draft;
 };
 
-const day = (title, extra = {}) => ({
-  title,
-  isTravel: false,
-  overnight: 'Overnight in Tokyo.',
-  ...extra,
-});
+const day = (title, extra = {}) => ({ title, isTravel: false, ...extra });
+
+/**
+ * The receiving importer's own rules, restated here so the exporter is checked
+ * against the contract rather than against itself: schema v1, at least one
+ * country code, 1–30 contiguous days, title ≤120, day title ≤200, overnight ≤120.
+ */
+function assertReceiverAccepts(draft) {
+  assert.equal(draft.kind, 'wherenova.trip-draft');
+  assert.equal(draft.schemaVersion, 1);
+  assert.equal(draft.source, 'curated');
+  assert.ok(draft.title.length >= 1 && draft.title.length <= 120, `title length ${draft.title.length}`);
+  assert.ok(Array.isArray(draft.countryCodes) && draft.countryCodes.length >= 1, 'at least one country code');
+  for (const code of draft.countryCodes) assert.match(code, /^[A-Z]{2}$/);
+  assert.ok(draft.days.length >= 1 && draft.days.length <= 30, `${draft.days.length} days`);
+  draft.days.forEach((entry, i) => {
+    assert.equal(entry.day, i + 1, 'days are contiguous from 1');
+    assert.ok(entry.title.length >= 1 && entry.title.length <= 200, `day ${entry.day} title length ${entry.title.length}`);
+    if (entry.overnightPlace !== undefined) {
+      assert.ok(
+        entry.overnightPlace.length >= 1 && entry.overnightPlace.length <= 120,
+        `day ${entry.day} overnight length`
+      );
+    }
+  });
+}
 
 test('the draft is exactly the handoff schema, in contiguous day order, with the real generated titles', () => {
   const { itinerary, planScope } = japanTrip(7);
@@ -173,47 +193,124 @@ test('boundaries: 1–30 days only, and every text field clamped to its limit', 
   assert.equal(thirty.days[29].day, 30);
 
   const long = draftFor(
-    [day('x'.repeat(300), { overnight: 'Overnight in ' + 'y'.repeat(300) + '.' })],
+    [day('x'.repeat(300), { overnightPlace: 'y'.repeat(300) })],
     'z'.repeat(300)
   );
   assert.equal(long.title.length, 120);
-  assert.equal(long.days[0].title.length, 160);
+  assert.equal(long.days[0].title.length, 200, "the receiver's own day-title limit");
   assert.equal(long.days[0].overnightPlace.length, 120);
 });
 
-test('country codes: reviewed mapping only, uppercase, unknown left out', () => {
-  assert.deepEqual(D.normalizeCountryCodes(['Japan']), ['JP']);
-  assert.deepEqual(D.normalizeCountryCodes(['Argentina & Chile']), ['AR', 'CL']);
-  assert.deepEqual(D.normalizeCountryCodes(['Peru', 'Peru']), ['PE']);
-  assert.deepEqual(D.normalizeCountryCodes(['Atlantis']), []);
-  assert.deepEqual(D.normalizeCountryCodes(undefined), []);
+test('country codes: complete resolution through the reviewed map, or a clean decline', () => {
+  assert.deepEqual(D.draftCountryCodes(['Japan']), ['JP']);
+  assert.deepEqual(D.draftCountryCodes(['Kenya']), ['KE']);
+  assert.deepEqual(D.draftCountryCodes(['Argentina & Chile']), ['AR', 'CL']);
+  assert.deepEqual(D.draftCountryCodes(['Peru', 'Peru']), ['PE']);
+
+  // An unresolved component is never dropped from a multi-country trip: the
+  // whole answer declines, because the receiver expects every country named.
+  assert.equal(D.draftCountryCodes(['Atlantis']), null);
+  assert.equal(D.draftCountryCodes(['Kenya & Atlantis']), null);
+  assert.equal(D.draftCountryCodes(['Argentina', 'Atlantis']), null);
+
+  // No code at all is never a draft.
+  assert.equal(D.draftCountryCodes(['']), null);
+  assert.equal(D.draftCountryCodes([]), null);
+  assert.equal(D.draftCountryCodes(undefined), null);
 });
 
-test('overnight is omitted unless a plain place is positively confirmed', () => {
+test('overnight comes only from the structured place field, never from display prose', () => {
   const draft = draftFor([
-    day('Confirmed', { overnight: 'Overnight in Cusco.' }),
-    day('Bare name', { overnight: 'Huaraz' }),
-    day('In transit', { overnight: 'Overnight in transit.' }),
-    day('Home', { overnight: 'Arrive home in Vancouver.' }),
-    day('Catalogue label', { overnight: 'Overnight in Tokyo & Kyoto, Japan.' }),
-    day('None', { overnight: undefined })
+    day('Authored base', { overnightPlace: 'Kyoto', overnight: 'Overnight in Kyoto.' }),
+    day('Prose only', { overnight: 'Overnight in Cusco.' }),
+    day('Catalogue label', { overnightPlace: 'Tokyo & Kyoto, Japan', overnight: 'Overnight in Tokyo & Kyoto, Japan.' }),
+    day('Transit', { overnightPlace: 'In transit', overnight: 'Overnight in transit.' }),
+    day('Home', { overnightPlace: 'Home', overnight: 'Arrive home in Vancouver.' }),
+    day('No field', {})
   ]);
   assert.deepEqual(
     draft.days.map((d) => d.overnightPlace),
-    ['Cusco', 'Huaraz', undefined, undefined, undefined, undefined]
+    ['Kyoto', undefined, undefined, undefined, undefined, undefined]
   );
+  assert.equal(JSON.stringify(draft).includes('Vancouver'), false);
 });
 
 test('an internal transfer keeps its structured stop names, with no estimate', () => {
   const draft = draftFor([
-    day('Cusco morning', { isTravel: false }),
+    day('Cusco morning'),
     { title: 'Cusco → Huaraz', isTravel: true, isTransitBoundary: true, overnight: 'Huaraz' },
-    day('Huaraz morning', { overnight: 'Overnight in Huaraz.' })
+    day('Huaraz morning', { overnightPlace: 'Huaraz' })
   ]);
   assert.equal(draft.days[1].title, 'Cusco → Huaraz');
-  assert.equal(draft.days[1].overnightPlace, 'Huaraz');
+  // The stitcher carries no structured overnight place, so none is exported.
+  assert.equal(draft.days[1].overnightPlace, undefined);
   for (const entry of draft.days) {
     assert.equal(/[\d]|\bhr\b|\bhour|\bflight|\btrain|\bbus\b/i.test(entry.title), false, 'no estimate or mode');
+  }
+});
+
+test('travel categories become explicit safe labels; curated activity titles stay', () => {
+  const draft = draftFor([
+    { title: 'Outbound: Vancouver → Tokyo & Kyoto, Japan', isTravel: true },
+    { title: 'Asakusa & the old city', isTravel: false },
+    // A folded return day keeps the origin-bearing title while flagged as an
+    // activity day, so the label follows the title's shape, not the flag.
+    { title: 'Return: Tokyo & Kyoto, Japan → Vancouver', isTravel: false },
+    // Movement copy this module does not own.
+    { title: 'Vancouver → Tokyo', isTravel: true },
+    { title: 'Arrival & recovery', isTravel: true },
+    { title: '', isTravel: true },
+    { title: '', isTravel: false }
+  ]);
+
+  assert.deepEqual(draft.days.map((d) => d.title), [
+    'Outbound travel',
+    'Asakusa & the old city',
+    'Return travel',
+    'Travel day',
+    'Arrival & recovery',
+    'Travel day',
+    'Day 7'
+  ]);
+  assert.equal(JSON.stringify(draft).includes('Vancouver'), false, 'no travel title carries the origin');
+});
+
+test('producer → receiver contract: every exported draft satisfies the importer', () => {
+  // Real generated plans at both ends of the day budget.
+  for (const days of [7, 14]) {
+    const { itinerary, planScope } = japanTrip(days);
+    const draft = draftFor(itinerary, D.draftTitle({ display: DISPLAY, planScope }), ['Japan']);
+    assertReceiverAccepts(draft);
+    assert.deepEqual(draft.countryCodes, ['JP']);
+  }
+
+  // The scoped Japan overnights survive, taken from the authored route's own
+  // place field: every authored base, in travel order, and a day trip sleeps at
+  // the base it is authored against rather than in the place it visits.
+  const { itinerary: fourteen, planScope: scope14 } = japanTrip(14);
+  const scoped = draftFor(fourteen, D.draftTitle({ display: DISPLAY, planScope: scope14 }), ['Japan']);
+  assertReceiverAccepts(scoped);
+  assert.deepEqual(
+    [...new Set(scoped.days.map((d) => d.overnightPlace).filter(Boolean))],
+    ['Tokyo', 'Hakone', 'Kyoto', 'Osaka']
+  );
+  assert.equal(scoped.days[4].overnightPlace, 'Tokyo', 'the Nikko day sleeps at its authored base');
+  assert.equal(scoped.days[9].overnightPlace, 'Kyoto', 'the Nara day sleeps at its authored base');
+
+  // A resolved country the Japan fixtures never touch.
+  const kenya = draftFor([day('Nairobi National Park')], 'Nairobi, Kenya', ['Kenya']);
+  assert.deepEqual(kenya.countryCodes, ['KE']);
+  assertReceiverAccepts(kenya);
+
+  // A multi-country trip whose components all resolve.
+  const twoCountries = draftFor([day('Salta')], 'Salta & Atacama', ['Argentina & Chile']);
+  assert.deepEqual(twoCountries.countryCodes, ['AR', 'CL']);
+  assertReceiverAccepts(twoCountries);
+
+  // Unsupported results decline instead of shipping a partial country set.
+  for (const countries of [['Atlantis'], ['Kenya & Atlantis'], ['Argentina', 'Atlantis'], []]) {
+    const declined = D.buildTripDraft({ title: 'Trip', countries, itinerary: [day('x')] });
+    assert.equal(declined.ok, false, `must decline for ${JSON.stringify(countries)}`);
   }
 });
 

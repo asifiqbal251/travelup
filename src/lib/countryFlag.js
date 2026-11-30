@@ -34,18 +34,32 @@ function iso2ToFlag(iso2) {
   return String.fromCodePoint(0x1f1e6 + c1, 0x1f1e6 + c2);
 }
 
-// Every ISO2 code the reviewed map knows for a country string, in the order
-// written. A multi-country destination ("Argentina & Chile") yields each listed
-// country's code; anything the map doesn't know is simply left out, so callers
-// can treat an empty result as "unknown" rather than guessing.
-export function iso2CodesForCountry(country) {
+// The distinct country components of a country string, in the order written:
+// "Argentina & Chile" -> ["Argentina", "Chile"], "Costa Rica" -> ["Costa Rica"].
+function countryParts(country) {
   if (!country) return [];
-  const codes = [];
-  for (const part of String(country).split(/&|,|\band\b|\//i)) {
-    const iso = COUNTRY_TO_ISO2[part.trim()];
-    if (iso && !codes.includes(iso)) codes.push(iso);
+  const parts = [];
+  for (const raw of String(country).split(/&|,|\band\b|\//i)) {
+    const part = raw.trim();
+    if (part && !parts.includes(part)) parts.push(part);
   }
-  return codes;
+  return parts;
+}
+
+// Every ISO2 code the reviewed map knows for a country string, in the order
+// written, plus every component it does not know. A caller that needs a complete
+// answer (the trip draft, whose receiver requires every country of the trip)
+// declines when `unresolved` is non-empty instead of exporting a partial set; a
+// caller that only wants a flag ignores it.
+export function resolveCountryCodes(country) {
+  const codes = [];
+  const unresolved = [];
+  for (const part of countryParts(country)) {
+    const iso = COUNTRY_TO_ISO2[part];
+    if (!iso) unresolved.push(part);
+    else if (!codes.includes(iso)) codes.push(iso);
+  }
+  return { codes, unresolved };
 }
 
 // For a multi-country destination string (e.g. "Argentina & Chile"), fall back
