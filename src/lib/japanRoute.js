@@ -84,7 +84,7 @@ export function resolveJapanRoute(dest) {
       if (!entry || entry.relocates) return null;
       const chosen = new Set((selected || []).map((t) => t.title));
       const alternative = entries.find(
-        (e) => !e.relocates && e.base === entry.base && !chosen.has(e.title)
+        (e) => e !== entry && !e.relocates && e.base === entry.base && !chosen.has(e.title)
       );
       return alternative ? `Swap for “${alternative.title}” if it suits your pace.` : null;
     },

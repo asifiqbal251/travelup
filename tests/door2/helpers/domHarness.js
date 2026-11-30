@@ -48,11 +48,20 @@ copyProps(window, globalThis);
 
 const { build } = await import('esbuild');
 const { fileURLToPath } = await import('node:url');
-const { rmSync, readFileSync } = await import('node:fs');
-const { tmpdir } = await import('node:os');
+const { rmSync, readFileSync, mkdirSync } = await import('node:fs');
 const { join: joinPath } = await import('node:path');
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
+
+// Bundles are build artifacts. They live under node_modules/.cache: inside the
+// project, so the external packages they import still resolve from its
+// node_modules, but outside every tracked path, so a platform auto-commit that
+// lands mid-run can never capture one (it did once, before this).
+const BUNDLE_DIR = joinPath(root, 'node_modules', '.cache', 'wherenova-harness');
+function bundlePath(variant) {
+  mkdirSync(BUNDLE_DIR, { recursive: true });
+  return joinPath(BUNDLE_DIR, `.flow.bundle.${variant}.${process.pid}.mjs`);
+}
 
 // One bundle per variant: the plain page, the F6-controlled page, and the
 // handler-exposed page used by the packet 1a lock tests.
@@ -64,10 +73,7 @@ const cachedModules = new Map();
 export async function loadDoor2PlanModule({ f6Control, exposeHandlers = false } = {}) {
   const variant = f6Control ? 'f6' : exposeHandlers ? 'expose' : 'plain';
   if (cachedModules.has(variant)) return cachedModules.get(variant);
-  // Written outside the repo. A bundle is a build artifact, and the platform's
-  // auto-commit can land mid-run: it captured one of these once. Nothing
-  // temporary belongs in a tracked path.
-  const outfile = joinPath(tmpdir(), `.flow.bundle.${variant}.${process.pid}.mjs`);
+  const outfile = bundlePath(variant);
   if (f6Control) globalThis.__f6Harness = f6Control;
   // A test-only seam. It publishes the REAL rendered component's handlers and state on
   // globalThis so a test can call a command boundary that no UI route reaches — the
@@ -411,10 +417,7 @@ export async function loadClassicPlannerModule() {
   const variant = 'classic';
   installClassicDomExtras();
   if (cachedModules.has(variant)) return cachedModules.get(variant);
-  // Written outside the repo. A bundle is a build artifact, and the platform's
-  // auto-commit can land mid-run: it captured one of these once. Nothing
-  // temporary belongs in a tracked path.
-  const outfile = joinPath(tmpdir(), `.flow.bundle.${variant}.${process.pid}.mjs`);
+  const outfile = bundlePath(variant);
   // appParams reads this once, at bundle-import time, and AuthProvider only
   // reaches auth.me() when a token is present.
   window.localStorage.setItem('base44_access_token', 'harness-token');
