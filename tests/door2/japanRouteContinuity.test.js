@@ -247,7 +247,7 @@ test('swap gating: only a same-base authored alternative is ever offered', () =>
   assert.equal(route.swapText(route.ordered[4], [asakusa]), null, 'the move to Kyoto is never a swap');
   assert.equal(route.swapText(route.ordered[7], [asakusa]), null, 'the move to Osaka is never a swap');
   assert.equal(route.swapText(himeji, [asakusa]), null, 'no other authored day shares the Osaka base');
-  assert.equal(route.swapText(arashiyama, []), null, 'Arashiyama is the only other Kyoto local day and is itself');
+  assert.match(route.swapText(arashiyama, []), /Fushimi Inari & Nara/, 'another Kyoto-base day that returns to Kyoto is a fair swap');
 });
 
 test('a same-named record with a different id, Peru and India all keep the default generator exactly', () => {

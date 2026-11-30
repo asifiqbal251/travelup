@@ -20,7 +20,7 @@ import {
   resetLocation,
   teardown,
 } from './helpers/domHarness.js';
-import { JAPAN_ID, japanDestination } from './fixtures/japanRoute.js';
+import { JAPAN_ID, japanDestination, sameNameOtherRecord } from './fixtures/japanRoute.js';
 
 // April, solo, Balanced, blank origin — the brief's repro.
 const PREFS = {
@@ -96,12 +96,15 @@ function dayHeaders() {
     .map((b) => ({ button: b, day: Number(b.textContent.trim().match(/^Day (\d+)/)[1]), text: b.textContent }));
 }
 
-/** Open each day the way a traveller does, one at a time, and keep what it shows. */
+/** Open each day the way a traveller does, one at a time, and keep what it shows.
+ * The itinerary opens on day 1 by design, so a header already reading "Hide
+ * details" is left alone rather than toggled shut. */
 async function expandEveryDay(user) {
   const headers = dayHeaders();
   const details = {};
-  for (const { day, button } of headers) {
-    await user.click(button);
+  for (const { day } of headers) {
+    const { button } = dayHeaders().find((h) => h.day === day);
+    if (!/Hide details/.test(button.textContent)) await user.click(button);
     const panel = document.getElementById(`day-${day}-details`);
     assert.ok(panel, `day ${day} must open when its header is clicked`);
     details[day] = panel.textContent;
@@ -165,4 +168,34 @@ test('longer trip (14 days, Vancouver): Osaka is established before Himeji & Kob
 
   assert.match(opened.details[2], /Overnight in Tokyo\./, 'arrival recovery still starts in Tokyo');
   assert.equal(allText(opened).includes('Overnight in Tokyo & Kyoto, Japan'), false);
+});
+
+// The red half of the pair, kept in the suite so the two tests above can never
+// pass for the wrong reason: the SAME record, under a different id, is not the
+// reviewed route, so the page renders the default plan -- the one that still
+// schedules Himeji & Kobe and still labels every day with the catalogue title.
+test('the same record under a different id renders the default plan, so the assertions above are genuinely route-driven', async () => {
+  const { render, screen, cleanup, userEvent } = await testingLibrary();
+  cleanup();
+  resetLocation('/trip');
+  clearStorage();
+  harness.getDestination = () => sameNameOtherRecord();
+  M.setPrefs({ ...PREFS, travelDays: 7 });
+  M.setSelectedDestinationId('not-the-japan-record');
+
+  const el = M.React.createElement;
+  render(
+    el(M.AuthProvider, null,
+      el(M.MemoryRouter, { initialEntries: ['/trip'] },
+        el(M.Routes, null,
+          el(M.Route, { path: '/trip', element: el(M.TripDetail) }),
+          el(M.Route, { path: '/results', element: el('div', null, 'RESULTS-FALLBACK') }))))
+  );
+  await screen.findByRole('button', { name: 'Save itinerary' }, { timeout: 10000 });
+
+  const opened = await expandEveryDay(userEvent.setup());
+  const shown = allText(opened);
+  assert.ok(shown.includes('Himeji & Kobe day trip'), 'the default plan still ranks Himeji & Kobe in');
+  assert.ok(shown.includes('Return to Osaka'), 'the default plan still shows the Osaka return it never established');
+  assert.ok(shown.includes('Overnight in Tokyo & Kyoto, Japan'), 'the default plan still labels days with the catalogue title');
 });
