@@ -34,6 +34,20 @@ function iso2ToFlag(iso2) {
   return String.fromCodePoint(0x1f1e6 + c1, 0x1f1e6 + c2);
 }
 
+// Every ISO2 code the reviewed map knows for a country string, in the order
+// written. A multi-country destination ("Argentina & Chile") yields each listed
+// country's code; anything the map doesn't know is simply left out, so callers
+// can treat an empty result as "unknown" rather than guessing.
+export function iso2CodesForCountry(country) {
+  if (!country) return [];
+  const codes = [];
+  for (const part of String(country).split(/&|,|\band\b|\//i)) {
+    const iso = COUNTRY_TO_ISO2[part.trim()];
+    if (iso && !codes.includes(iso)) codes.push(iso);
+  }
+  return codes;
+}
+
 // For a multi-country destination string (e.g. "Argentina & Chile"), fall back
 // to the first listed country's flag rather than showing none. Single-country
 // values (the common case) hit the map directly.
