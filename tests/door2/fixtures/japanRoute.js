@@ -72,6 +72,11 @@ export function japanDestination(overrides = {}) {
     internal_access_penalty: 2.5,
     connection_hours: 3,
     travel_mode: 'International flight + local rail/ground transportation',
+    // The live record's own transport copy, verbatim. It is written for the
+    // whole two-city record, which is why a Tokyo-only plan must not show it.
+    airport_transfer_note: 'Use the Narita Express or Keisei Skyliner for fast rail access to Tokyo.',
+    local_transport_note: 'Extensive subway and bus networks cover both cities; use IC cards for convenience.',
+    intercity_note: 'The Shinkansen bullet train is the fastest way to travel between Tokyo and Kyoto.',
     min_days: 7,
     max_days: 14,
     primary_interests: ['Cities', 'History and culture', 'Food'],

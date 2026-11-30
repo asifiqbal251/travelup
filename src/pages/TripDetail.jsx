@@ -15,6 +15,7 @@ import {
 } from "@/lib/storage";
 import { generateItinerary } from "@/lib/itinerary";
 import { resolveJapanRoute } from "@/lib/japanRoute";
+import { japanPlanScope } from "@/lib/planScope";
 import { generateMultiDestItinerary } from "@/lib/multiDestItinerary";
 import { generatePackingList } from "@/lib/packing";
 import { addCustomPackingItem, removeCustomPackingItem } from "@/lib/packingEdits";
@@ -149,7 +150,8 @@ export default function TripDetail() {
   // Single entry only: the reviewed Japan route fixes day order, base and
   // overnight for that one record. Combine (multi) and every other destination
   // generate exactly as before — resolveJapanRoute returns null for them.
-  const itinerary = multi ? multi.days : generateItinerary(dest, prefs, resolveJapanRoute(dest));
+  const japanRoute = resolveJapanRoute(dest);
+  const itinerary = multi ? multi.days : generateItinerary(dest, prefs, japanRoute);
 
   // Header, leg labels and the saved snapshot show the legs actually built and
   // their achieved day counts, not the proposal's intent -- the generator can
@@ -197,6 +199,12 @@ export default function TripDetail() {
     actualClimate: packingMonth ? monthClimateLabel(tripDest, packingMonth) : null,
   });
   const travelFit = plannedMultiStop ? null : assessPracticality(dest, prefs);
+  // Japan route opt-in only: what this generated plan actually covers, and the
+  // travel copy that matches it. Presentation only — the fingerprint, the saved
+  // snapshot and the catalogue entry shown all stay exactly as they are.
+  const planScope = plannedMultiStop
+    ? null
+    : japanPlanScope({ route: japanRoute, itinerary, display, knownOrigin: travelFit.known });
   const score = plannedMultiStop ? null : scoreWithPracticality(dest, prefs, travelFit).finalScore;
   // Fingerprint stays keyed on the proposal so re-opening the same plan still
   // matches its saved copy.
@@ -434,6 +442,7 @@ export default function TripDetail() {
             packingState={packingState}
             travelFit={travelFit}
             legs={shownLegs}
+            planScope={planScope}
             packingHandlers={{
               onToggle: handleToggle,
               onAdd: handleAdd,

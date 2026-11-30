@@ -42,6 +42,9 @@ const PREFS = {
   excludedDestinations: [],
 };
 
+// A known origin, for the "estimate is kept, but only once" case.
+const VANCOUVER = { departureCity: 'Vancouver', residenceCountry: 'Canada', citizenship: 'Canada' };
+
 let M;
 let harness;
 let realConsoleError;
@@ -218,4 +221,82 @@ test('the same record under a different id renders the default plan, so the asse
   assert.ok(shown.includes('Himeji & Kobe day trip'), 'the default plan still ranks Himeji & Kobe in');
   assert.ok(shown.includes('Return to Osaka'), 'the default plan still shows the Osaka return it never established');
   assert.ok(shown.includes('Overnight in Tokyo & Kyoto, Japan'), 'the default plan still labels days with the catalogue title');
+  assert.equal(
+    document.body.textContent.includes('Plan coverage'),
+    false,
+    'a record that is not the reviewed route gets no scope statement'
+  );
+});
+
+// ---- Launch copy: the page states the scope of the plan it generated ----
+//
+// The catalogue entry is "Tokyo & Kyoto, Japan", but a 7-day trip is entirely
+// Tokyo-based. The record's own travel copy is written for the whole entry, and
+// with no departure city the origin-unknown planning figure (25 hours) was
+// printed as though it were a route estimate. None of that may reach the page:
+// the plan has to describe itself truthfully, without changing the itinerary.
+
+test('7 days, no departure city: the page says it is Tokyo-based, with no Kyoto guidance and no planning hours', async () => {
+  const { user } = await openTrip({ days: 7 });
+  const opened = await expandEveryDay(user);
+  const page = document.body.textContent;
+
+  assert.match(page, /This plan is based in Tokyo\./, 'the plan must state the base it actually uses');
+  assert.match(page, /Hakone, Kyoto and Osaka are not on this itinerary\./, 'and must name what it leaves out');
+  assert.match(page, /Travel time depends on where you start\./, 'no usable origin means no numeric estimate');
+
+  // The record's two-city copy does not describe a Tokyo-only plan.
+  assert.match(page, /Subway and bus networks cover Tokyo/, 'Tokyo-local getting-around guidance replaces it');
+  assert.equal(page.includes('both cities'), false, 'the catalogue\'s "both cities" claim must not appear');
+  assert.equal(page.includes('between Tokyo and Kyoto'), false, 'the Kyoto intercity row must be omitted');
+  assert.equal(page.includes('Shinkansen'), false, 'and no Kyoto rail guidance either');
+  assert.ok(page.includes('Narita Express'), 'the Tokyo airport transfer guidance still applies');
+
+  // The conservative planning figure is not a route estimate, so it is absent —
+  // including the duplicate hours line inside the generated day cards.
+  assert.equal(page.includes('25 hours'), false, 'the origin-unknown figure must not be shown');
+  assert.equal(allText(opened).includes('hours each way'), false, 'and not inside any day card');
+  assert.equal(opened.headers.length, 7, 'travel-day planning and the day count are kept');
+});
+
+test('9 and 14 days, no departure city: scoped coverage, applicable guidance kept, original 5 / 10 days', async () => {
+  const cases = [
+    { days: 9, atDestination: 'About 5 days', covers: 'This plan covers Tokyo, Hakone and Kyoto.', missing: 'Osaka is not on this itinerary.' },
+    { days: 14, atDestination: 'About 10 days', covers: 'This plan covers Tokyo, Hakone, Kyoto and Osaka.', missing: null }
+  ];
+
+  for (const c of cases) {
+    const { user } = await openTrip({ days: c.days });
+    const opened = await expandEveryDay(user);
+    const page = document.body.textContent;
+
+    assert.equal(opened.headers.length, c.days, `${c.days} days must keep its calendar days`);
+    assert.ok(page.includes(c.atDestination), `${c.days} days must keep ${c.atDestination} at the destination`);
+    assert.ok(page.includes(c.covers), `${c.days} days must state the plan it actually covers`);
+    assert.equal(page.includes('not on this itinerary'), !!c.missing, `${c.days} days: missing places only when there are some`);
+    if (c.missing) assert.ok(page.includes(c.missing), `${c.days} days must name ${c.missing}`);
+
+    // A multi-base plan still gets the record's intercity guidance, and a route
+    // summary in the order the plan travels it.
+    assert.ok(page.includes('between Tokyo and Kyoto'), `${c.days} days keeps the applicable Kyoto guidance`);
+    assert.ok(page.includes('Tokyo → Hakone → Kyoto'), `${c.days} days shows its route summary`);
+    assert.equal(page.includes('This plan is based in'), false, 'a multi-base plan is not described as single-base');
+  }
+});
+
+test('known origin (Vancouver, 7 days): the estimate is kept and appears at most once per card', async () => {
+  const { user } = await openTrip({ days: 7, origin: VANCOUVER });
+  const opened = await expandEveryDay(user);
+  const page = document.body.textContent;
+
+  assert.match(page, /About \d+ hours total travel each way/, 'a known origin keeps the numeric estimate');
+  assert.equal(page.includes('Travel time depends on where you start'), false);
+
+  let cardsWithEstimate = 0;
+  for (const [day, text] of Object.entries(opened.details)) {
+    const count = (text.match(/hours each way/g) || []).length;
+    assert.ok(count <= 1, `day ${day} must show the estimate at most once, got ${count}`);
+    if (count === 1) cardsWithEstimate += 1;
+  }
+  assert.ok(cardsWithEstimate > 0, 'the estimate still appears on the travel days');
 });

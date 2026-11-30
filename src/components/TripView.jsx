@@ -5,6 +5,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import TravelFit from "@/components/TravelFit";
 import TravelFitRing from "@/components/TravelFitRing";
 import DayCard from "@/components/DayCard";
+import PlanCoverage from "@/components/PlanCoverage";
+import { UNKNOWN_ORIGIN_TRAVEL_TIME } from "@/lib/planScope";
 import PackingView, { packingCategorySummaries } from "@/components/PackingView";
 import { TRAVEL_FALLBACK_IMAGE } from "@/lib/fallbackImage";
 import { nameWithCountry } from "@/lib/destinationLabel";
@@ -294,8 +296,12 @@ function TimeAtDestination({ days }) {
 // optional and, when present, renders the Travel Fit summary strip.
 // `legs` is optional: [{name, days, destinationId}] for multi-stop trips —
 // passed to ItineraryView to render leg-boundary dividers (§6).
+// `planScope` is optional and set only for the Japan route opt-in: it states what
+// the generated plan actually covers and carries the travel copy that matches it.
+// Every other plan, and every saved trip, leaves it undefined and renders as
+// before.
 export default function TripView({
-  display, itinerary, packingGroups, packingState, packingHandlers, travelFit, legs
+  display, itinerary, packingGroups, packingState, packingHandlers, travelFit, legs, planScope
 }) {
   const [activeTab, setActiveTab] = useState("itinerary");
   const [openDay, setOpenDay] = useState(1);
@@ -465,15 +471,19 @@ export default function TripView({
 
   return (
     <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
+      {planScope && <PlanCoverage coverage={planScope.coverage} />}
       {travelFit ? (
         <div className="mb-6">
           <TravelFit
             prac={travelFit}
-            notes={{
+            notes={planScope ? planScope.travelNotes : {
               airportTransferNote: display.airportTransferNote,
               localTransportNote: display.localTransportNote,
               intercityNote: display.intercityNote
             }}
+            travelTimeText={
+              planScope && planScope.travelTimeUnknown ? UNKNOWN_ORIGIN_TRAVEL_TIME : undefined
+            }
           />
         </div>
       ) : (
@@ -520,6 +530,7 @@ export default function TripView({
           setOpenDay={setOpenDay}
           scrollOffset={scrollOffset}
           legs={legs}
+          hoursDisplay={planScope ? (planScope.travelTimeUnknown ? "none" : "once") : undefined}
         />
       </TabsContent>
       <TabsContent value="packing" className="mt-6">
@@ -552,7 +563,7 @@ function buildLegNameMap(legs) {
   return map;
 }
 
-function ItineraryView({ itinerary, openDay, setOpenDay, scrollOffset, legs }) {
+function ItineraryView({ itinerary, openDay, setOpenDay, scrollOffset, legs, hoursDisplay }) {
   const isMultiStop = Array.isArray(legs) && legs.length >= 2;
   const legNameMap = isMultiStop ? buildLegNameMap(legs) : {};
 
@@ -654,6 +665,7 @@ function ItineraryView({ itinerary, openDay, setOpenDay, scrollOffset, legs }) {
                         day={d}
                         isOpen={openDay === d.day}
                         badge={INTENSITY_COLOR[d.intensity] || ""}
+                        hoursDisplay={hoursDisplay}
                         onToggle={() => setOpenDay((cur) => (cur === d.day ? null : d.day))}
                       />
                     </div>

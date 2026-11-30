@@ -11,12 +11,16 @@ const BADGE = {
   "Poor practical fit": { label: "Poor fit", cls: "bg-destructive text-destructive-foreground" }
 };
 
-export default function TravelFit({ prac, prefs, notes }) {
+// `travelTimeText` is optional and replaces the numeric estimate for a plan with
+// no usable departure city: the conservative planning figure there is not a
+// route estimate, so it is never presented as one. Every other caller omits it
+// and sees the existing numeric line.
+export default function TravelFit({ prac, prefs, notes, travelTimeText }) {
   if (!prac) return null;
   const badge = BADGE[prac.level] || BADGE.Practical;
   const rounded = roundedTravelHours(prac.oneWayHours);
   const mode = normalizeMode(prac.travelMode);
-  const eachWay = `About ${rounded} hour${rounded === 1 ? "" : "s"} total travel each way`;
+  const eachWay = travelTimeText || `About ${rounded} hour${rounded === 1 ? "" : "s"} total travel each way`;
   const timeThere = `About ${prac.usableDestinationDays} day${prac.usableDestinationDays === 1 ? "" : "s"}`;
 
   // Transportation guidance rows, integrated into the same "getting there"
@@ -49,9 +53,11 @@ export default function TravelFit({ prac, prefs, notes }) {
         <div className="min-w-0">
           <dt className="text-[11px] uppercase tracking-wide text-wn-text-2-l">Travel time</dt>
           <dd className="text-[15px] font-medium text-wn-text-l mt-1">{eachWay}</dd>
-          <p className="text-xs text-wn-text-2-l mt-1 leading-snug">
-            Total travel includes airport time, the flight, and getting to your destination — not just time in the air.
-          </p>
+          {!travelTimeText && (
+            <p className="text-xs text-wn-text-2-l mt-1 leading-snug">
+              Total travel includes airport time, the flight, and getting to your destination — not just time in the air.
+            </p>
+          )}
         </div>
         <div className="min-w-0">
           <dt className="text-[11px] uppercase tracking-wide text-wn-text-2-l">Time at destination</dt>

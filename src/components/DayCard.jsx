@@ -38,8 +38,19 @@ function DetailLine({ label, value }) {
 // Travel/flexible status is conveyed by the label text, not a coloured border.
 // Exact day order, labels, travel-day content and activity-level logic are
 // preserved; aria-expanded/aria-controls/keyboard activation are retained.
-export default function DayCard({ day, isOpen, badge, onToggle }) {
+// `hoursDisplay` is optional and set only by the Japan plan scope:
+//   "once" — the travel estimate belongs on the card once; the timeline already
+//            carries it, so the separate journey line is dropped.
+//   "none" — no usable departure city, so the conservative planning figure is
+//            not presented as a route estimate at all.
+// Left undefined everywhere else, where the card renders exactly as before.
+export default function DayCard({ day, isOpen, badge, onToggle, hoursDisplay }) {
   const tag = day.isTravel ? " · Travel" : day.flexible ? " · Flexible" : "";
+  const journeyText = day.journey || null;
+  const journeyInTimeline =
+    !!journeyText && (day.timeline || []).some((e) => (e.source ? day[e.source] : e.note) === journeyText);
+  const showJourneyLine =
+    !!journeyText && hoursDisplay !== "none" && !(hoursDisplay === "once" && journeyInTimeline);
   return (
     <div
       className={`rounded-2xl motion-safe:transition-colors motion-safe:duration-200 ${
@@ -87,7 +98,10 @@ export default function DayCard({ day, isOpen, badge, onToggle }) {
             <span className="absolute left-3 top-1 bottom-1 w-px bg-wn-line-l" aria-hidden="true" />
             {(day.timeline || []).map((e, i) => {
               const Icon = eventIcon(e);
-              const note = e.source ? day[e.source] : e.note;
+              let note = e.source ? day[e.source] : e.note;
+              // With no usable origin the hours line is not a route estimate, so
+              // the timeline does not repeat it either.
+              if (hoursDisplay === "none" && note && note === journeyText) note = null;
               return (
                 <li key={i} className="relative flex gap-3 pb-5 last:pb-0">
                   <span
@@ -122,7 +136,7 @@ export default function DayCard({ day, isOpen, badge, onToggle }) {
               );
             })}
           </ol>
-          {day.journey && (
+          {showJourneyLine && (
             <p className="text-xs text-wn-text-2-l mt-3 italic">{day.journey}</p>
           )}
           <div className="mt-5 space-y-3">
