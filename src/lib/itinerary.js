@@ -554,7 +554,10 @@ function buildOverrideItinerary(dest, prefs, prac, totalDays, templates) {
   return applyDietToItinerary(seqDays, prefs.dietary);
 }
 
-export function generateItinerary(dest, prefs) {
+// `route` is an optional authored route (see japanRoute.js) that fixes day order,
+// base and overnight for one catalogue record. Omitted — as Combine and every
+// other destination do — generation is exactly as before.
+export function generateItinerary(dest, prefs, route) {
   const totalDays = Math.min(Math.max(prefs.travelDays || 7, 1), 14);
   const templates = (dest.day_templates || []).slice();
   if (!templates.length) return [];
@@ -594,12 +597,21 @@ export function generateItinerary(dest, prefs) {
   let templateBudget = totalDays - travelDays - (paceWantsRecovery ? 1 : 0);
   if (templateBudget < 0) templateBudget = 0;
 
-  const selected = selectTemplates(activityTemplates, templateBudget, dest, prefs);
+  // An authored route supplies its own reviewed order, capped at the same day
+  // budget: a route can only schedule a move after the base it leaves from
+  // exists, which score-ranked selection cannot guarantee. Without a route this
+  // is the unchanged signature/interest selection.
+  const selected = route
+    ? route.ordered.slice(0, templateBudget)
+    : selectTemplates(activityTemplates, templateBudget, dest, prefs);
   const unused = activityTemplates.filter((t) => !selected.includes(t));
   const unusedSwap = unused.length ? `Swap for “${unused[0].title}” if it suits your pace.` : null;
+  // A route scopes each swap to the day's own base, so a swap can never offer a
+  // day in a city the traveller isn't in; with nothing compatible it offers none.
+  const swapFor = (t) => (route ? route.swapText(t, selected) : unusedSwap);
 
   const filler = () => buildRecoveryDay(dest, pace, fastPace);
-  const templateDay = (t) => buildTemplateDay(t, dest, shift, { unusedSwap });
+  const templateDay = (t) => buildTemplateDay(t, dest, shift, { unusedSwap: swapFor(t) });
 
   const days = [];
   if (tier === "fold" || tier === "partialFold") {
@@ -613,14 +625,18 @@ export function generateItinerary(dest, prefs) {
       ? { partialReturn: true, origin, dShort, oneWay, unusedSwap }
       : { returnFold: true, origin, dShort, oneWay, unusedSwap };
     const arrivalDay = first
-      ? buildTemplateDay(first, dest, shift, outOpt)
+      ? buildTemplateDay(first, dest, shift, { ...outOpt, unusedSwap: swapFor(first) })
       : buildTravelDay("outbound", { dest, origin, dShort, oneWay, long: false, hasConnection });
     const returnDay = last
-      ? buildTemplateDay(last, dest, shift, retOpt)
+      ? buildTemplateDay(last, dest, shift, { ...retOpt, unusedSwap: swapFor(last) })
       : buildTravelDay("return", { dest, origin, dShort, oneWay, long: false, hasConnection });
     const targetMiddle = Math.max(0, totalDays - 2);
     const middleDays = buildMiddleBlock(middleTemplates, targetMiddle, templateDay, filler, paceWantsRecovery);
-    days.push(arrivalDay, ...middleDays, returnDay);
+    days.push(
+      route ? route.adaptFoldedDay(arrivalDay, first, "outbound") : arrivalDay,
+      ...middleDays,
+      route ? route.adaptFoldedDay(returnDay, last, "return") : returnDay
+    );
   } else if (tier === "medium") {
     const targetMiddle = Math.max(0, totalDays - 2);
     const middleDays = buildMiddleBlock(selected, targetMiddle, templateDay, filler, paceWantsRecovery);
@@ -641,6 +657,10 @@ export function generateItinerary(dest, prefs) {
     );
   }
 
-  const seqDays = days.slice(0, totalDays).map((d, i) => ({ ...d, day: i + 1 }));
+  // Route days carry their own city and overnight — the catalogue title is the
+  // whole record, not one day's base — and a flexible day takes the base the day
+  // before it established. Travel days keep their in-transit/home wording.
+  const placedDays = route ? route.applyBases(days) : days;
+  const seqDays = placedDays.slice(0, totalDays).map((d, i) => ({ ...d, day: i + 1 }));
   return applyDietToItinerary(seqDays, prefs.dietary);
 }

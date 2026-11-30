@@ -49,6 +49,8 @@ copyProps(window, globalThis);
 const { build } = await import('esbuild');
 const { fileURLToPath } = await import('node:url');
 const { rmSync, readFileSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join: joinPath } = await import('node:path');
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -62,7 +64,10 @@ const cachedModules = new Map();
 export async function loadDoor2PlanModule({ f6Control, exposeHandlers = false } = {}) {
   const variant = f6Control ? 'f6' : exposeHandlers ? 'expose' : 'plain';
   if (cachedModules.has(variant)) return cachedModules.get(variant);
-  const outfile = fileURLToPath(new URL(`./.flow.bundle.${variant}.${process.pid}.mjs`, import.meta.url));
+  // Written outside the repo. A bundle is a build artifact, and the platform's
+  // auto-commit can land mid-run: it captured one of these once. Nothing
+  // temporary belongs in a tracked path.
+  const outfile = joinPath(tmpdir(), `.flow.bundle.${variant}.${process.pid}.mjs`);
   if (f6Control) globalThis.__f6Harness = f6Control;
   // A test-only seam. It publishes the REAL rendered component's handlers and state on
   // globalThis so a test can call a command boundary that no UI route reaches — the
@@ -406,7 +411,10 @@ export async function loadClassicPlannerModule() {
   const variant = 'classic';
   installClassicDomExtras();
   if (cachedModules.has(variant)) return cachedModules.get(variant);
-  const outfile = fileURLToPath(new URL(`./.flow.bundle.${variant}.${process.pid}.mjs`, import.meta.url));
+  // Written outside the repo. A bundle is a build artifact, and the platform's
+  // auto-commit can land mid-run: it captured one of these once. Nothing
+  // temporary belongs in a tracked path.
+  const outfile = joinPath(tmpdir(), `.flow.bundle.${variant}.${process.pid}.mjs`);
   // appParams reads this once, at bundle-import time, and AuthProvider only
   // reaches auth.me() when a token is present.
   window.localStorage.setItem('base44_access_token', 'harness-token');
@@ -434,6 +442,8 @@ export async function loadClassicPlannerModule() {
         export { AuthProvider, useAuth } from './src/lib/AuthContext.jsx';
         export { clearMultiStopLegs, getMultiStopLegs, getSelectedDestinationId, getSavedTrips, loadState, setMultiStopLegs, setPrefs, setSelectedDestinationId, tripFingerprint } from './src/lib/storage.js';
         export { generateMultiDestItinerary } from './src/lib/multiDestItinerary.js';
+        export { generateItinerary } from './src/lib/itinerary.js';
+        export { resolveJapanRoute, JAPAN_ROUTE_DESTINATION_ID } from './src/lib/japanRoute.js';
         export { default as TripView } from './src/components/TripView.jsx';
         export { default as React } from 'react';
         export * as ReactDOMClient from 'react-dom/client';

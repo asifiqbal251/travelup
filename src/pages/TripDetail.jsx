@@ -14,6 +14,7 @@ import {
   getMultiStopLegs,
 } from "@/lib/storage";
 import { generateItinerary } from "@/lib/itinerary";
+import { resolveJapanRoute } from "@/lib/japanRoute";
 import { generateMultiDestItinerary } from "@/lib/multiDestItinerary";
 import { generatePackingList } from "@/lib/packing";
 import { addCustomPackingItem, removeCustomPackingItem } from "@/lib/packingEdits";
@@ -145,7 +146,10 @@ export default function TripDetail() {
 
   // Itinerary: multi-stop uses the stitched generator; single uses existing path.
   const multi = plannedMultiStop ? generateMultiDestItinerary(fullLegs, prefs) : null;
-  const itinerary = multi ? multi.days : generateItinerary(dest, prefs);
+  // Single entry only: the reviewed Japan route fixes day order, base and
+  // overnight for that one record. Combine (multi) and every other destination
+  // generate exactly as before — resolveJapanRoute returns null for them.
+  const itinerary = multi ? multi.days : generateItinerary(dest, prefs, resolveJapanRoute(dest));
 
   // Header, leg labels and the saved snapshot show the legs actually built and
   // their achieved day counts, not the proposal's intent -- the generator can
