@@ -144,6 +144,27 @@ test('short trip (7 days, blank origin): the real page shows Tokyo-based days in
   assert.match(opened.details[7], /Arrive home/, 'the last day still returns home');
 });
 
+// Folded travel, real clicks: the trip ends in Hakone on day 4, so the page must
+// spend the final period there. It used to show "Free time in Tokyo, then home"
+// with Tokyo time slots, taken from the Kyoto template the slot displaced.
+test('Tokyo departure (5 days): the final period on the page stays in Hakone, the base the trip ended in', async () => {
+  const { user } = await openTrip({
+    days: 5,
+    origin: { departureCity: 'Tokyo', residenceCountry: 'Canada', citizenship: 'Canada' },
+  });
+  const opened = await expandEveryDay(user);
+
+  assert.equal(opened.headers.length, 5, 'the page must still show 5 calendar days');
+  const lastHeader = opened.headers[opened.headers.length - 1];
+  assert.match(lastHeader.text, /Free time in Hakone, then home/, 'the final period names the base the trip ended in');
+  assert.match(lastHeader.text, /Hakone/);
+  assert.match(opened.details[5], /Free time in Hakone/, 'its time slots are spent in Hakone');
+  assert.match(opened.details[5], /A relaxed lunch in Hakone/);
+  assert.match(opened.details[5], /Head to airport or station/, 'the ordinary home-return detail is kept');
+  assert.match(opened.details[4], /Overnight in Hakone\./, 'day 4 sleeps in Hakone');
+  assert.equal(allText(opened).includes('Free time in Tokyo'), false, 'the final period is never spent in a city the trip left');
+});
+
 test('longer trip (14 days, Vancouver): Osaka is established before Himeji & Kobe, and the flexible day stays after Hakone', async () => {
   const { user } = await openTrip({
     days: 14,

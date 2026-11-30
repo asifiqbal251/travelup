@@ -51,6 +51,14 @@ const prefs = (over = {}) => ({
 const BLANK = {};
 const VANCOUVER = { departureCity: 'Vancouver', residenceCountry: 'Canada', citizenship: 'Canada' };
 const TOKYO = { departureCity: 'Tokyo', residenceCountry: 'Canada', citizenship: 'Canada' };
+// A ~6h flight: the medium tier, which keeps a dedicated outbound day.
+const BANGKOK = { departureCity: 'Bangkok', residenceCountry: 'Canada', citizenship: 'Canada' };
+
+/** The activity slots of a day (the travel wording around them excluded). */
+const activitySlotNames = (day) =>
+  (day.timeline || [])
+    .filter((i) => ['Morning', 'Late morning', 'Afternoon', 'Evening'].includes(i.slot))
+    .map((i) => i.name);
 
 const REVIEWED_TITLES = [
   'Asakusa & the old city',
@@ -223,17 +231,87 @@ test('Tokyo departure (folded travel): a short trip has no orphan and no base-ch
   assertOvernightsArePlaces(short);
 });
 
-test('Tokyo departure (folded travel), long trip: the route still holds and the return slot never invents a base', () => {
-  const long = build({ days: 14, origin: TOKYO });
-  assert.equal(long.length, 14);
-  assert.equal(JSON.stringify(long).includes('Himeji & Kobe day trip'), false, 'the day trip cannot fit a folded return slot');
-  assert.equal(long[long.length - 1].overnight, 'Home');
-  assert.equal(long[long.length - 1].location, 'Osaka', 'the last morning is at the base the route actually established');
-  assert.match(long[long.length - 1].title, /then home$/);
-  assert.match(JSON.stringify(long), /Kyoto to Osaka/, 'Osaka is still established in the body of the trip');
-  assertOvernightsArePlaces(long);
-  // Every scheduled day keeps a real base and a real overnight.
-  assertRouteContinuity(long);
+// 5 days: day 4 ends in Hakone, so the truncated final period must start there.
+// It used to read "Free time in Tokyo, then home" because the slot took the
+// static base of the Kyoto template it displaced, a city the trip never reached.
+test('Tokyo departure, 5 days: the return slot keeps the base the trip actually ended in', () => {
+  const five = build({ days: 5, origin: TOKYO });
+  assert.equal(five.length, 5, 'the folded trip keeps its calendar days');
+  assert.equal(five[3].title, 'Hakone & Mt Fuji views');
+  assert.equal(five[3].overnight, 'Overnight in Hakone.');
+
+  const last = five[4];
+  assert.equal(last.title, 'Free time in Hakone, then home');
+  assert.equal(last.location, 'Hakone', 'the final period is spent where the trip ended');
+  assert.equal(last.overnight, 'Home', 'and still ends at home');
+
+  const slots = activitySlotNames(last);
+  assert.ok(slots.length > 0, 'the day still carries its activity slots');
+  for (const name of slots) {
+    assert.match(name, /Hakone/, `the travel-day activity is spent in Hakone, got "${name}"`);
+    assert.equal(name.includes('Tokyo'), false, 'no Tokyo time slots once the trip has left');
+  }
+  const shown = JSON.stringify(last);
+  assert.match(shown, /A relaxed lunch in Hakone/, 'the lunch note follows the day, not the displaced template');
+  assert.match(shown, /Head to airport or station/, 'the ordinary home-return detail is kept');
+  assert.match(shown, /Return to Tokyo/, 'home is still Tokyo — no transit invented before the return');
+  assert.equal(JSON.stringify(five).includes('Free time in Tokyo'), false);
+  assertOvernightsArePlaces(five);
+});
+
+// 12 and 14 days: the reviewed sequence is shorter than the day budget, so the
+// day trip is no longer spent as the return placeholder. It keeps a full day
+// after the Osaka move, and simple local time fills the actual return slot.
+test('Tokyo departure, 12 and 14 days: Osaka, then a full Himeji & Kobe day, then a local return slot', () => {
+  for (const days of [12, 14]) {
+    const itinerary = build({ days, origin: TOKYO });
+    assert.equal(itinerary.length, days, 'the folded trip keeps its calendar days');
+
+    const titles = itinerary.map((d) => d.title);
+    const osakaMove = titles.indexOf('Kyoto to Osaka');
+    const himeji = titles.indexOf('Himeji & Kobe day trip');
+    assert.ok(osakaMove >= 0, `${days} days: the trip must establish Osaka`);
+    assert.ok(himeji > osakaMove, `${days} days: the excursion keeps a full day after the Osaka move`);
+
+    const excursion = itinerary[himeji];
+    assert.equal(excursion.isTravel, false, 'the excursion is a full day, not a travel slot');
+    assert.equal(excursion.overnight, 'Overnight in Osaka.');
+    assert.match(JSON.stringify(excursion.timeline), /Himeji Castle/, 'its own content is intact');
+
+    const last = itinerary[itinerary.length - 1];
+    assert.equal(last.title, 'Free time in Osaka, then home');
+    assert.equal(last.location, 'Osaka', 'the return slot starts where the trip actually is');
+    assert.equal(last.overnight, 'Home', 'and still ends at home');
+    assert.match(JSON.stringify(last.timeline), /Head to airport or station/, 'the ordinary home-return detail is kept');
+    assert.equal(JSON.stringify(last.timeline).includes('Himeji'), false, 'the slot itself carries no excursion');
+
+    assertOvernightsArePlaces(itinerary);
+    // Every scheduled day keeps a real base and a real overnight.
+    assertRouteContinuity(itinerary);
+  }
+});
+
+test('a same-day outbound arrival sleeps at the base, not at the catalogue label', () => {
+  const itinerary = build({ days: 12, origin: BANGKOK });
+  assert.match(itinerary[0].title, /^Outbound: Bangkok/, 'this origin keeps a dedicated outbound day');
+  assert.equal(itinerary[0].overnight, 'Overnight in Tokyo.', 'the arrival night is the route\u2019s first base');
+  assert.equal(JSON.stringify(itinerary).includes('Tokyo & Kyoto area'), false, 'the catalogue label is never an overnight');
+  assert.equal(itinerary[itinerary.length - 1].overnight, 'Arrive home in Bangkok.');
+});
+
+test('folded travel slots never offer a whole-day swap', () => {
+  // 6 days ends on a Kyoto-base day that has a same-base alternative (Fushimi
+  // Inari & Nara, a Nara day trip) — which cannot happen on a departure day.
+  const six = build({ days: 6, origin: TOKYO });
+  assert.equal(six[six.length - 1].title, 'Arashiyama bamboo & temples');
+  assert.equal(six[six.length - 1].optionalSwap, null, 'no excursion swap on a travel slot');
+  assert.equal(JSON.stringify(six).includes('Swap for'), false);
+
+  for (const days of [3, 5, 12, 14]) {
+    const itinerary = build({ days, origin: TOKYO });
+    assert.equal(itinerary[0].optionalSwap, null, `${days} days: no swap on the arrival slot`);
+    assert.equal(itinerary[itinerary.length - 1].optionalSwap, null, `${days} days: no swap on the return slot`);
+  }
 });
 
 test('swap gating: only a same-base authored alternative is ever offered', () => {

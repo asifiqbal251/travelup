@@ -90,25 +90,69 @@ export function resolveJapanRoute(dest) {
     },
 
     /**
+     * Which authored day can hold a truncated travel slot.
+     *
+     * The last selected day becomes the folded return slot, so an excursion
+     * there is lost: a day trip cannot happen in the hours around a departure.
+     * When the route is shorter than the day budget there are spare days, so
+     * that tail keeps a full day of its own (after the base it needs is
+     * established, since it is last in the route) and the return slot is left
+     * to local time. With no spare day the tail still fills the slot, exactly
+     * as it does without a route.
+     */
+    foldPlan(selected, templateBudget) {
+      const list = selected || [];
+      const tail = list.length > 1 ? list[list.length - 1] : null;
+      const tailEntry = entryFor(tail);
+      const keepsTailFull = !!tailEntry && !tailEntry.local && list.length < templateBudget;
+      return {
+        middle: keepsTailFull
+          ? list.slice(1)
+          : (list.length > 2 ? list.slice(1, list.length - 1) : []),
+        returnTemplate: tail,
+        keepsTailFull,
+      };
+    },
+
+    /**
+     * The base a folded return slot actually starts from: the last base the
+     * preceding executed days established, skipping flexible days (which stay
+     * where the trip already is). With no authored day before it, the route's
+     * first base. Never the static base of the template that happens to be
+     * placeholder for the slot — that city may not have been reached at all.
+     */
+    foldBase(days) {
+      let base = entries[0].base;
+      for (const day of days || []) {
+        const entry = entryByTitle.get(day.title);
+        if (entry) base = entry.overnight;
+      }
+      return base;
+    },
+
+    /**
      * Make a folded travel day honest.
      *
      * The last (or first) day of a folded trip is a travel day with a short
      * activity slot. A remote excursion or a change of base cannot happen in
      * that slot and still get the traveller back to the overnight the day
-     * promises, so the slot becomes local free time at the day's own base. The
-     * calendar day, the travel wording and the home/in-transit overnight are
-     * all kept as they were.
+     * promises, so the slot becomes local free time at the base the day is
+     * really spent in — `baseOverride` for a return slot, whose city comes from
+     * the days already placed, not from the placeholder template. The calendar
+     * day, the travel wording and the home/in-transit overnight are all kept.
      */
-    adaptFoldedDay(day, template, kind) {
+    adaptFoldedDay(day, template, kind, baseOverride) {
       const entry = entryFor(template);
       if (!entry || entry.local) return day;
-      const base = entry.base;
+      const base = baseOverride || entry.base;
       const note = `A relaxed stretch based in ${base}; no day trip or change of base on a travel day.`;
-      const timeline = (day.timeline || []).map((item) =>
-        item.time && item.slot !== "Lunch"
-          ? { ...item, name: localActivityLabel(item.slot, base), note }
-          : item
-      );
+      const timeline = (day.timeline || []).map((item) => {
+        if (!item.time) return item;
+        // The lunch note belongs to the template's own city, so it is replaced
+        // with the base the day is actually spent in.
+        if (item.slot === "Lunch") return { ...item, note: `A relaxed lunch in ${base}.` };
+        return { ...item, name: localActivityLabel(item.slot, base), note };
+      });
       return {
         ...day,
         title: kind === "return" ? `Free time in ${base}, then home` : `Free time in ${base}`,

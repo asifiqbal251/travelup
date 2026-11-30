@@ -219,6 +219,11 @@ function buildTemplateDay(t, dest, shift, opts) {
 function buildTravelDay(kind, o) {
   const { dest, origin, dShort, oneWay, long: isLong, hasConnection } = o;
   const journey = `Estimated total journey: about ${oneWay} hours each way.`;
+  // A same-day outbound arrival sleeps at the destination's first base when the
+  // caller knows it (an authored route); otherwise the short destination label.
+  const arrivalOvernight = o.overnightBase
+    ? `Overnight in ${o.overnightBase}.`
+    : `Overnight in the ${dShort} area.`;
   const conn = hasConnection ? [seq("Connection", "Change planes or services", "Allow time for your connection.")] : [];
 
   if (kind === "outbound") {
@@ -246,7 +251,7 @@ function buildTravelDay(kind, o) {
       gettingAround: gettingAround(dest),
       planAhead: "Keep travel documents and accommodation confirmations accessible.",
       optionalSwap: "Arrange a private transfer for a smoother arrival.",
-      overnight: isLong ? "Overnight in transit." : `Overnight in the ${dShort} area.`
+      overnight: isLong ? "Overnight in transit." : arrivalOvernight
     };
   }
   if (kind === "arrival") {
@@ -615,9 +620,19 @@ export function generateItinerary(dest, prefs, route) {
 
   const days = [];
   if (tier === "fold" || tier === "partialFold") {
+    // A route decides which authored day can hold a truncated travel slot; with
+    // no route the first and last selected templates fill them as before.
+    const foldPlan = route ? route.foldPlan(selected, templateBudget) : null;
     const first = selected[0];
-    const last = selected.length > 1 ? selected[selected.length - 1] : null;
-    const middleTemplates = selected.length > 2 ? selected.slice(1, selected.length - 1) : [];
+    const last = foldPlan
+      ? foldPlan.returnTemplate
+      : (selected.length > 1 ? selected[selected.length - 1] : null);
+    const middleTemplates = foldPlan
+      ? foldPlan.middle
+      : (selected.length > 2 ? selected.slice(1, selected.length - 1) : []);
+    // A travel slot has no room for a whole-day swap — the day is already spent
+    // moving — so a route offers none there; same-base swaps stay on full days.
+    const slotSwap = (t) => (route ? null : swapFor(t));
     const outOpt = tier === "partialFold"
       ? { partialOutbound: true, origin, dShort, oneWay, unusedSwap }
       : { outbound: true, origin, dShort, oneWay, unusedSwap };
@@ -625,23 +640,28 @@ export function generateItinerary(dest, prefs, route) {
       ? { partialReturn: true, origin, dShort, oneWay, unusedSwap }
       : { returnFold: true, origin, dShort, oneWay, unusedSwap };
     const arrivalDay = first
-      ? buildTemplateDay(first, dest, shift, { ...outOpt, unusedSwap: swapFor(first) })
+      ? buildTemplateDay(first, dest, shift, { ...outOpt, unusedSwap: slotSwap(first) })
       : buildTravelDay("outbound", { dest, origin, dShort, oneWay, long: false, hasConnection });
     const returnDay = last
-      ? buildTemplateDay(last, dest, shift, { ...retOpt, unusedSwap: swapFor(last) })
+      ? buildTemplateDay(last, dest, shift, { ...retOpt, unusedSwap: slotSwap(last) })
       : buildTravelDay("return", { dest, origin, dShort, oneWay, long: false, hasConnection });
     const targetMiddle = Math.max(0, totalDays - 2);
     const middleDays = buildMiddleBlock(middleTemplates, targetMiddle, templateDay, filler, paceWantsRecovery);
     days.push(
       route ? route.adaptFoldedDay(arrivalDay, first, "outbound") : arrivalDay,
       ...middleDays,
-      route ? route.adaptFoldedDay(returnDay, last, "return") : returnDay
+      route
+        ? route.adaptFoldedDay(returnDay, last, "return", route.foldBase([arrivalDay, ...middleDays]))
+        : returnDay
     );
   } else if (tier === "medium") {
     const targetMiddle = Math.max(0, totalDays - 2);
     const middleDays = buildMiddleBlock(selected, targetMiddle, templateDay, filler, paceWantsRecovery);
     days.push(
-      buildTravelDay("outbound", { dest, origin, dShort, oneWay, long: false, hasConnection }),
+      buildTravelDay("outbound", {
+        dest, origin, dShort, oneWay, long: false, hasConnection,
+        overnightBase: route ? route.firstBase : null
+      }),
       ...middleDays,
       buildTravelDay("return", { dest, origin, dShort, oneWay, long: false, hasConnection })
     );
