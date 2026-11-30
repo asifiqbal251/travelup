@@ -158,10 +158,18 @@ export default function TripDetail() {
       }))
     : null;
   const isMultiStop = !!builtLegs && builtLegs.length >= 2;
-  // If dropping legs left a single destination, that one is the trip.
-  const tripDest = builtLegs && builtLegs.length === 1
-    ? fullLegs.find((l) => l.destination.id === builtLegs[0].destinationId).destination
-    : dest;
+  // The trip's own destination is the first leg actually built, in built route
+  // order (multi.legDays). The proposal's opening stop can be dropped to make the
+  // days fit -- Peru's Lima goes, leaving Cusco and Huaraz -- and the overview,
+  // photo, guidance and default packing must then describe where the traveller is
+  // really going, not the stop that was cut. Falls back to the loaded destination
+  // when nothing was built or the built leg has no matching record; that is also
+  // the single-destination path, where builtLegs is null.
+  const firstBuiltLeg = builtLegs && builtLegs.length > 0 ? builtLegs[0] : null;
+  const firstBuiltDest = firstBuiltLeg
+    ? fullLegs?.find((l) => l.destination?.id === firstBuiltLeg.destinationId)?.destination || null
+    : null;
+  const tripDest = firstBuiltDest || dest;
   const display = normalizeDestinationDisplay(tripDest);
   const shownLegs = isMultiStop ? builtLegs : null;
   // Legs the generator had to cut after the proposal step. This page is the
