@@ -1,25 +1,6 @@
 import { generateItinerary } from "@/lib/itinerary";
-import { haversineKm, assessPracticality } from "@/lib/practicality";
-import { getDestinationCoords } from "@/lib/coordinates";
+import { assessPracticality } from "@/lib/practicality";
 import { distributeLeftovers } from "@/lib/tripFit";
-
-// Transit-time formula mirrors practicality.js flightHours (not exported — §2 of brief).
-// distanceKm / 800 gives a ~800 km/h cruise estimate; 0.75 is a 45-minute boarding allowance.
-function estimateTransitHours(distanceKm) {
-  return distanceKm / 800 + 0.75;
-}
-
-function formatHours(h) {
-  const rounded = Math.round(h * 2) / 2; // nearest 0.5hr
-  return `~${rounded}hr`;
-}
-
-// Distance band for mode label — same wording pattern used elsewhere in the app.
-const FLIGHT_THRESHOLD_KM = 400;
-
-function transitModeLabel(distanceKm) {
-  return distanceKm >= FLIGHT_THRESHOLD_KM ? "flight" : "overland";
-}
 
 // A fold/partialFold-tier leg embeds its outbound/return travel as seq() entries
 // (time: null) inside a normal activity day (isTravel: false). Detect these.
@@ -67,57 +48,33 @@ function trimTrailingEdge(days, destName) {
   return d;
 }
 
+// The transfer day stitched between two legs. A gateway coordinate per stop
+// establishes neither a route, a direct service, a mode nor an arrival time, so
+// this day makes no estimate at all — with coordinates or without. It names the
+// two stops, and its one untimed timeline item asks the traveller to check the
+// transport themselves. Everything the day accounting depends on is unchanged:
+// it is still a travel day, still the leg boundary, still overnight at the
+// arrival stop, still tagged with the leg it belongs to.
 function makeTransitDay(fromDest, toDest) {
-  const fromCoords = getDestinationCoords(fromDest);
-  const toCoords = getDestinationCoords(toDest);
-
-  const placeholder = {
+  return {
     isTravel: true,
     flexible: false,
     isTransitBoundary: true,
     legDestinationId: toDest.id,
     label: "Travel day",
-    events: [],
     intensity: null,
     overnight: toDest.name,
-  };
-
-  if (!fromCoords || !toCoords) {
-    console.warn(
-      `[multiDestItinerary] Missing gateway coords for ${fromDest.name} → ${toDest.name} — inserting placeholder transit day.`
-    );
-    return {
-      ...placeholder,
-      title: `${fromDest.name} → ${toDest.name} (transit)`,
-      description: `Travel from ${fromDest.name} to ${toDest.name}. Journey time estimate unavailable — verify local transport options.`,
-    };
-  }
-
-  const distKm = haversineKm(fromCoords, toCoords);
-  if (distKm == null) {
-    console.warn(
-      `[multiDestItinerary] haversineKm returned null for ${fromDest.name} → ${toDest.name} — inserting placeholder.`
-    );
-    return {
-      ...placeholder,
-      title: `${fromDest.name} → ${toDest.name} (transit)`,
-      description: `Travel from ${fromDest.name} to ${toDest.name}. Journey time estimate unavailable.`,
-    };
-  }
-
-  const hours = estimateTransitHours(distKm);
-  const mode = transitModeLabel(distKm);
-  const hoursLabel = formatHours(hours);
-  const transitTitle = `${fromDest.name} → ${toDest.name}, ${hoursLabel} ${mode}`;
-
-  return {
-    ...placeholder,
-    title: transitTitle,
-    description: `Travel from ${fromDest.name} to ${toDest.name} by ${mode}. Estimated journey: ${hoursLabel}.`,
-    events: [{ slot: "Transit", name: transitTitle }],
-    transitKm: Math.round(distKm),
-    transitHours: Math.round(hours * 10) / 10,
-    transitMode: mode,
+    title: `${fromDest.name} → ${toDest.name}`,
+    timeline: [
+      {
+        slot: "Before you book",
+        time: null,
+        duration: "",
+        name: "Check transport options",
+        source: null,
+        note: "Confirm the route, any connections and travel time before booking.",
+      },
+    ],
   };
 }
 

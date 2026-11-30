@@ -433,6 +433,8 @@ export async function loadClassicPlannerModule() {
         export { default as TripDetail } from './src/pages/TripDetail.jsx';
         export { AuthProvider, useAuth } from './src/lib/AuthContext.jsx';
         export { clearMultiStopLegs, getMultiStopLegs, getSelectedDestinationId, getSavedTrips, loadState, setMultiStopLegs, setPrefs, setSelectedDestinationId, tripFingerprint } from './src/lib/storage.js';
+        export { generateMultiDestItinerary } from './src/lib/multiDestItinerary.js';
+        export { default as TripView } from './src/components/TripView.jsx';
         export { default as React } from 'react';
         export * as ReactDOMClient from 'react-dom/client';
         export { MemoryRouter, Route, Routes } from 'react-router-dom';`,
