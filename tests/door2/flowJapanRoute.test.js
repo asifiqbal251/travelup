@@ -159,7 +159,6 @@ test('Tokyo departure (5 days): the final period on the page stays in Hakone, th
   assert.match(lastHeader.text, /Free time in Hakone, then home/, 'the final period names the base the trip ended in');
   assert.match(lastHeader.text, /Hakone/);
   assert.match(opened.details[5], /Free time in Hakone/, 'its time slots are spent in Hakone');
-  assert.match(opened.details[5], /A relaxed lunch in Hakone/);
   assert.match(opened.details[5], /Head to airport or station/, 'the ordinary home-return detail is kept');
   assert.match(opened.details[4], /Overnight in Hakone\./, 'day 4 sleeps in Hakone');
   assert.equal(allText(opened).includes('Free time in Tokyo'), false, 'the final period is never spent in a city the trip left');

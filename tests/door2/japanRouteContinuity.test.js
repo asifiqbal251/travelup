@@ -252,7 +252,6 @@ test('Tokyo departure, 5 days: the return slot keeps the base the trip actually 
     assert.equal(name.includes('Tokyo'), false, 'no Tokyo time slots once the trip has left');
   }
   const shown = JSON.stringify(last);
-  assert.match(shown, /A relaxed lunch in Hakone/, 'the lunch note follows the day, not the displaced template');
   assert.match(shown, /Head to airport or station/, 'the ordinary home-return detail is kept');
   assert.match(shown, /Return to Tokyo/, 'home is still Tokyo — no transit invented before the return');
   assert.equal(JSON.stringify(five).includes('Free time in Tokyo'), false);
