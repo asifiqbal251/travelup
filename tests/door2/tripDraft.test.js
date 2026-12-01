@@ -314,7 +314,7 @@ test('producer → receiver contract: every exported draft satisfies the importe
   }
 });
 
-test('the download control is offered from the classic result only', () => {
+test('the download control is offered from the classic result and the invited Anywhere result', () => {
   const walk = (dir) => readdirSync(dir).flatMap((name) => {
     const full = `${dir}/${name}`;
     if (name === 'node_modules' || name.startsWith('.')) return [];
@@ -325,13 +325,12 @@ test('the download control is offered from the classic result only', () => {
 
   assert.deepEqual(
     importers.map((f) => f.slice(REPO.length)).sort(),
-    ['src/components/DownloadItineraryButton.jsx', 'src/pages/TripDetail.jsx'],
-    'only the classic generated-trip result offers the handoff'
+    ['src/components/DownloadItineraryButton.jsx', 'src/pages/Anywhere.jsx', 'src/pages/TripDetail.jsx'],
+    'only the two named result screens offer the handoff'
   );
 
   // The excluded surfaces, named explicitly so a future import is caught here.
   for (const excluded of [
-    'src/pages/Anywhere.jsx',
     'src/components/anywhere/AnywherePlan.jsx',
     'src/pages/Door2Plan.jsx',
     'src/pages/Door2Dev.jsx',
@@ -340,4 +339,41 @@ test('the download control is offered from the classic result only', () => {
   ]) {
     assert.equal(/DownloadItineraryButton|lib\/tripDraft/.test(readFileSync(`${REPO}${excluded}`, 'utf8')), false, excluded);
   }
+});
+
+test('Anywhere exports repeated stops and omits the final overnight, with AI provenance', () => {
+  const cities = ['Tokyo', 'Tokyo', 'Tokyo', 'Kyoto', 'Tokyo', 'Tokyo', 'Tokyo'];
+  const plan = {
+    country: 'Japan',
+    tripTitle: 'Your plan from Vancouver',
+    needs: 'Private input',
+    beforeYouBook: ['Check opening hours'],
+    stops: [{ place: 'Tokyo', nights: 3 }, { place: 'Kyoto', nights: 1 }, { place: 'Tokyo', nights: 2 }],
+    days: cities.map((place, index) => ({
+      dayNumber: index + 1, place, title: 'Visit ' + place, summary: 'Not part of the export',
+    })),
+  };
+  const result = D.buildAnywhereDraft(plan);
+  assert.equal(result.ok, true);
+  const { draft } = result;
+  assert.equal(draft.source, 'ai');
+  assert.deepEqual(draft.countryCodes, ['JP']);
+  assert.deepEqual(draft.days.map((day) => day.overnightPlace), [...cities.slice(0, -1), undefined]);
+  assert.equal(draft.days[0].title, 'Arrival day');
+  assert.equal(draft.days.at(-1).title, 'Departure day');
+  const serialized = JSON.stringify(draft);
+  for (const text of ['Vancouver', 'Private input', 'Check opening hours', 'Not part of the export']) {
+    assert.equal(serialized.includes(text), false);
+  }
+
+  const disputed = D.buildAnywhereDraft({
+    ...plan, stops: [{ place: 'Tokyo', nights: 6 }],
+  });
+  assert.equal(disputed.ok, true);
+  assert.ok(disputed.draft.days.every((day) => !day.overnightPlace), 'no basing when day and stop disagree');
+  const transit = D.buildAnywhereDraft({
+    ...plan, stops: [{ place: 'Tokyo', nights: 3 }, { place: 'Tokyo', nights: 2 }],
+  });
+  assert.equal(transit.ok, true);
+  assert.ok(transit.draft.days.every((day) => !day.overnightPlace), 'unallocated transit nights get no invented beds');
 });
