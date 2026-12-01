@@ -166,6 +166,43 @@ export function buildTripDraft({ title, countries, itinerary }) {
   };
 }
 
+/**
+ * The invited Anywhere planner sends only the itinerary the traveller can
+ * review. An overnight is included only when the stop list accounts for every
+ * night and each night's city agrees with that day's city.
+ */
+export function buildAnywhereDraft(plan) {
+  const days = Array.isArray(plan?.days) ? plan.days : [];
+  if (days.length < 3 || days.length > MAX_DRAFT_DAYS) return { ok: false };
+  if (days.some((day, index) => day?.dayNumber !== index + 1 || !String(day.title || "").trim())) {
+    return { ok: false };
+  }
+
+  const stops = Array.isArray(plan?.stops) ? plan.stops : [];
+  const nights = [];
+  let usable = stops.length > 0;
+  for (const stop of stops) {
+    const place = draftOvernight({ overnightPlace: stop?.place });
+    if (!place || !Number.isInteger(stop.nights) || stop.nights < 0 || stop.nights >= days.length) {
+      usable = false;
+      break;
+    }
+    for (let i = 0; i < stop.nights; i += 1) nights.push(place);
+  }
+  const placeKey = (place) => String(place ?? "").trim().normalize("NFKC").toLowerCase();
+  const confirmedNights = usable && nights.length === days.length - 1 &&
+    nights.every((place, index) => placeKey(place) === placeKey(days[index].place));
+  const result = buildTripDraft({
+    title: String(plan.country || "").trim(),
+    countries: [plan.country],
+    itinerary: days.map((day, index) => ({
+      title: index === 0 ? "Arrival day" : index === days.length - 1 ? "Departure day" : day.title,
+      overnightPlace: confirmedNights ? nights[index] : null,
+    })),
+  });
+  return result.ok ? { ok: true, draft: { ...result.draft, source: "ai" } } : result;
+}
+
 export function draftToJson(draft) {
   return JSON.stringify(draft, null, 2);
 }

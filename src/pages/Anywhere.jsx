@@ -2,6 +2,8 @@ import { useState } from "react";
 import { base44 } from "@/api/base44Client";
 import AnywhereForm from "@/components/anywhere/AnywhereForm";
 import AnywherePlan from "@/components/anywhere/AnywherePlan";
+import DownloadItineraryButton from "@/components/DownloadItineraryButton";
+import { buildAnywhereDraft } from "@/lib/tripDraft";
 
 // Invited-testing experiment: an AI-written draft itinerary for any place in the
 // world. Not linked from anywhere, and not part of the public beta — the content
@@ -60,6 +62,8 @@ export default function Anywhere() {
     }
   }
 
+  const handoff = plan ? buildAnywhereDraft(plan) : null;
+
   return (
     <div className="min-h-screen bg-slate-900">
       <div className="max-w-2xl mx-auto px-4 py-10 space-y-4">
@@ -94,7 +98,23 @@ export default function Anywhere() {
         )}
 
         {status === "done" && plan && (
-          <AnywherePlan plan={plan} startingFrom={planStartingFrom} endingAt={planEndingAt} />
+          <>
+            <AnywherePlan plan={plan} startingFrom={planStartingFrom} endingAt={planEndingAt} />
+            <div className="rounded-xl border border-slate-700 bg-slate-800 p-5 space-y-3">
+              <p className="text-sm font-semibold text-white">Use this draft in your trip organizer</p>
+              {handoff?.ok ? (
+                <>
+                  <p className="text-sm text-slate-300">
+                    Download the day titles and any matched overnight stops, then open Import itinerary in the organizer.
+                    Your full plan and what to check before booking stay here.
+                  </p>
+                  <DownloadItineraryButton draft={handoff.draft} />
+                </>
+              ) : (
+                <p className="text-sm text-slate-300">This plan is available here, but its days or destination could not be matched for export.</p>
+              )}
+            </div>
+          </>
         )}
       </div>
     </div>
