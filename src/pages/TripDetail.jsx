@@ -207,10 +207,26 @@ export default function TripDetail() {
     : japanPlanScope({ route: japanRoute, itinerary, display, knownOrigin: travelFit.known });
   // Whether a usable departure city was actually assessed — the same city
   // resolution the generated estimates came from, never the presence of a typed
-  // string. A Combine plan has no single Travel Fit, so the first leg built (the
-  // one whose journey the outbound day shows) supplies it. Presentation only:
-  // nothing below reads it for days, dates, tiers or the saved snapshot.
-  const originKnown = travelFit ? travelFit.known : assessPracticality(tripDest, prefs).known;
+  // string. Presentation only: nothing below reads it for days, dates, tiers or
+  // the saved snapshot.
+  //
+  // assessPracticality().known depends on the origin AND that destination's own
+  // coordinates, while a stitched Combine plan's outbound and return days come
+  // from different retained legs. A known first stop cannot vouch for a last stop
+  // with no usable coordinates (nor the reverse), so a Combine plan presents its
+  // numeric estimate only when BOTH boundary legs were assessed. A plan that
+  // collapses to one stop, and every single-destination plan, keep using the
+  // destination actually built.
+  const lastBuiltLeg = builtLegs && builtLegs.length > 0 ? builtLegs[builtLegs.length - 1] : null;
+  const lastBuiltDest = lastBuiltLeg
+    ? fullLegs?.find((l) => l.destination?.id === lastBuiltLeg.destinationId)?.destination || null
+    : null;
+  const legAssessed = (legDest) => !!legDest && assessPracticality(legDest, prefs).known;
+  const originKnown = travelFit
+    ? travelFit.known
+    : isMultiStop
+      ? legAssessed(firstBuiltDest) && legAssessed(lastBuiltDest)
+      : assessPracticality(tripDest, prefs).known;
   const score = plannedMultiStop ? null : scoreWithPracticality(dest, prefs, travelFit).finalScore;
   // Fingerprint stays keyed on the proposal so re-opening the same plan still
   // matches its saved copy.

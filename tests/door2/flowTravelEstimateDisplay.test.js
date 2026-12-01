@@ -21,7 +21,9 @@
 //   - the day count, the retained leg allocation and the estimate-free
 //     inter-stop connector card are all unchanged;
 //   - a SAVED two-stop trip is not a fresh plan: its cards keep the journey
-//     sentence exactly as stored, "each way" included.
+//     sentence exactly as stored, "each way" included;
+//   - a Combine plan whose boundary legs are not BOTH assessed prints no
+//     numeric estimate on either side.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -96,6 +98,12 @@ const CUSCO = destination('cusco', 'Cusco');
 const HUARAZ = destination('huaraz', 'Huaraz');
 
 const BY_ID = { lima: LIMA, cusco: CUSCO, huaraz: HUARAZ };
+
+// The same two stops without usable gateway coordinates: assessPracticality()
+// cannot resolve a distance for them, so they are not assessed legs even with a
+// perfectly resolvable origin.
+const CUSCO_NO_COORDS = destination('cusco', 'Cusco', { gateway_lat: undefined, gateway_lng: undefined });
+const HUARAZ_NO_COORDS = destination('huaraz', 'Huaraz', { gateway_lat: undefined, gateway_lng: undefined });
 
 // The proposal the /find Combine step leaves behind for the three stops.
 const PERU_LEGS = [
@@ -357,4 +365,52 @@ test('a saved two-stop trip renders its stored journey sentence unchanged', asyn
     true,
     'the saved page keeps the stored wording rather than rewriting it'
   );
+});
+
+// ---- 6. A Combine plan whose boundary legs are not BOTH assessed ----
+//
+// assessPracticality().known depends on the origin AND that destination's own
+// coordinates, while the outbound and return days come from different retained
+// legs. A known first stop cannot vouch for a last stop with no usable
+// coordinates (nor the reverse), so neither side may print a numeric estimate.
+
+test('Combine with only one assessed boundary leg: no journey hours on either side', async () => {
+  const cases = [
+    { label: 'known first, unassessed last', stops: { cusco: CUSCO, huaraz: HUARAZ_NO_COORDS } },
+    { label: 'unassessed first, known last', stops: { cusco: CUSCO_NO_COORDS, huaraz: HUARAZ } },
+  ];
+
+  for (const c of cases) {
+    harness.getDestination = (id) => c.stops[id] || BY_ID[id];
+    const { user } = await openTrip({
+      prefs: { ...NO_ORIGIN, ...VANCOUVER },
+      legs: [{ destinationId: 'cusco', days: 9 }, { destinationId: 'huaraz', days: 5 }],
+    });
+    await expandAllLegs(user);
+
+    assert.equal(dayHeaders().length, 14, `${c.label}: the day count is unchanged`);
+    assert.equal(
+      document.body.textContent.includes('each way'),
+      false,
+      `${c.label}: no card may claim an each-way time`
+    );
+
+    const outbound = await openDay(user, 1);
+    assert.equal(
+      /hours/i.test(outbound.textContent),
+      false,
+      `${c.label}: the outbound card prints no hours: ${JSON.stringify(outbound.textContent)}`
+    );
+    assert.ok(outbound.textContent.includes(UNKNOWN_LINE), `${c.label}: the outbound card states the neutral line`);
+
+    const returnDay = await openDay(user, 14);
+    assert.equal(
+      /hours/i.test(returnDay.textContent),
+      false,
+      `${c.label}: the return card prints no hours: ${JSON.stringify(returnDay.textContent)}`
+    );
+    assert.ok(returnDay.textContent.includes(UNKNOWN_LINE), `${c.label}: the return card states the neutral line`);
+  }
+
+  harness.getDestination = (id) => BY_ID[id];
 });
