@@ -205,6 +205,12 @@ export default function TripDetail() {
   const planScope = plannedMultiStop
     ? null
     : japanPlanScope({ route: japanRoute, itinerary, display, knownOrigin: travelFit.known });
+  // Whether a usable departure city was actually assessed — the same city
+  // resolution the generated estimates came from, never the presence of a typed
+  // string. A Combine plan has no single Travel Fit, so the first leg built (the
+  // one whose journey the outbound day shows) supplies it. Presentation only:
+  // nothing below reads it for days, dates, tiers or the saved snapshot.
+  const originKnown = travelFit ? travelFit.known : assessPracticality(tripDest, prefs).known;
   const score = plannedMultiStop ? null : scoreWithPracticality(dest, prefs, travelFit).finalScore;
   // Fingerprint stays keyed on the proposal so re-opening the same plan still
   // matches its saved copy.
@@ -443,6 +449,7 @@ export default function TripDetail() {
             travelFit={travelFit}
             legs={shownLegs}
             planScope={planScope}
+            originKnown={originKnown}
             packingHandlers={{
               onToggle: handleToggle,
               onAdd: handleAdd,

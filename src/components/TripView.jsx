@@ -300,8 +300,12 @@ function TimeAtDestination({ days }) {
 // the generated plan actually covers and carries the travel copy that matches it.
 // Every other plan, and every saved trip, leaves it undefined and renders as
 // before.
+// `originKnown` is optional and passed by the trip page for fresh classic plans:
+// whether a usable departure city was actually assessed (not merely typed). It
+// decides how each day card presents its travel estimate. Saved/organizer trips
+// leave it undefined and render exactly as before.
 export default function TripView({
-  display, itinerary, packingGroups, packingState, packingHandlers, travelFit, legs, planScope
+  display, itinerary, packingGroups, packingState, packingHandlers, travelFit, legs, planScope, originKnown
 }) {
   const [activeTab, setActiveTab] = useState("itinerary");
   const [openDay, setOpenDay] = useState(1);
@@ -330,6 +334,24 @@ export default function TripView({
 
   // Fallback only: wherever Travel Fit exists its own estimate is the one shown.
   const destinationDays = travelFit ? null : destinationDayCount(itinerary);
+
+  // How each day card presents its travel estimate. Japan's plan scope already
+  // answers this for its own plan; every other fresh classic plan uses the
+  // assessed origin state the trip page passes, so a Combine plan — which has no
+  // Travel Fit to carry the statement — no longer prints the origin-unknown
+  // planning figure as a route estimate, and no longer prints the same journey
+  // sentence twice on one card.
+  const hoursDisplay = planScope
+    ? (planScope.travelTimeUnknown ? "none" : "once")
+    : typeof originKnown === "boolean"
+      ? (originKnown ? "once" : travelFit ? "none" : "unknown")
+      : undefined;
+
+  // A stitched plan that starts at one stop and ends at another makes two
+  // different journeys, so neither card may claim "each way" symmetry for them.
+  const oneDirectionJourneys =
+    Array.isArray(legs) && legs.length >= 2 &&
+    legs[0].destinationId !== legs[legs.length - 1].destinationId;
 
   // B1: suppress scroll-spy during programmatic smooth-scroll so the
   // click's optimistic active-state is never overwritten by an intermediate
@@ -482,7 +504,9 @@ export default function TripView({
               intercityNote: display.intercityNote
             }}
             travelTimeText={
-              planScope && planScope.travelTimeUnknown ? UNKNOWN_ORIGIN_TRAVEL_TIME : undefined
+              (planScope ? planScope.travelTimeUnknown : originKnown === false)
+                ? UNKNOWN_ORIGIN_TRAVEL_TIME
+                : undefined
             }
             hideTravelMode={!!(planScope && planScope.hideTravelMode)}
           />
@@ -531,7 +555,8 @@ export default function TripView({
           setOpenDay={setOpenDay}
           scrollOffset={scrollOffset}
           legs={legs}
-          hoursDisplay={planScope ? (planScope.travelTimeUnknown ? "none" : "once") : undefined}
+          hoursDisplay={hoursDisplay}
+          oneDirectionJourneys={oneDirectionJourneys}
         />
       </TabsContent>
       <TabsContent value="packing" className="mt-6">
@@ -564,7 +589,7 @@ function buildLegNameMap(legs) {
   return map;
 }
 
-function ItineraryView({ itinerary, openDay, setOpenDay, scrollOffset, legs, hoursDisplay }) {
+function ItineraryView({ itinerary, openDay, setOpenDay, scrollOffset, legs, hoursDisplay, oneDirectionJourneys }) {
   const isMultiStop = Array.isArray(legs) && legs.length >= 2;
   const legNameMap = isMultiStop ? buildLegNameMap(legs) : {};
 
@@ -667,6 +692,7 @@ function ItineraryView({ itinerary, openDay, setOpenDay, scrollOffset, legs, hou
                         isOpen={openDay === d.day}
                         badge={INTENSITY_COLOR[d.intensity] || ""}
                         hoursDisplay={hoursDisplay}
+                        oneDirectionJourneys={oneDirectionJourneys}
                         onToggle={() => setOpenDay((cur) => (cur === d.day ? null : d.day))}
                       />
                     </div>

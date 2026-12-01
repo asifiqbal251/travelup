@@ -3,6 +3,8 @@ import {
   PlaneTakeoff, PlaneLanding, Plane, Home as HomeIcon, CornerUpLeft,
   LogOut, Car, Bed, UtensilsCrossed, Footprints, ChevronDown
 } from "lucide-react";
+import { UNKNOWN_ORIGIN_TRAVEL_TIME } from "@/lib/planScope";
+import { oneDirectionJourney } from "@/lib/journeyText";
 
 // Resolve a recognisable Lucide icon for a timeline event from its slot/name
 // text, with a neutral walking/activity fallback. Decoration stays neutral
@@ -38,19 +40,32 @@ function DetailLine({ label, value }) {
 // Travel/flexible status is conveyed by the label text, not a coloured border.
 // Exact day order, labels, travel-day content and activity-level logic are
 // preserved; aria-expanded/aria-controls/keyboard activation are retained.
-// `hoursDisplay` is optional and set only by the Japan plan scope:
-//   "once" — the travel estimate belongs on the card once; the timeline already
-//            carries it, so the separate journey line is dropped.
-//   "none" — no usable departure city, so the conservative planning figure is
-//            not presented as a route estimate at all.
-// Left undefined everywhere else, where the card renders exactly as before.
-export default function DayCard({ day, isOpen, badge, onToggle, hoursDisplay }) {
+// `hoursDisplay` is optional and set by the trip page for fresh classic plans:
+//   "once"    — the travel estimate belongs on the card once; the timeline
+//               already carries it, so the separate journey line is dropped.
+//   "none"    — no usable departure city, so the conservative planning figure is
+//               not presented as a route estimate at all. Used where another
+//               surface (Travel Fit) already states the origin-unknown line.
+//   "unknown" — same as "none", but nothing else on the page carries that
+//               statement (a Combine plan has no Travel Fit), so the card shows
+//               the neutral "travel time depends on where you start" line in the
+//               journey line's place. No number, no mode, no endpoint.
+// Left undefined by saved/organizer trips, which render exactly as before.
+//
+// `oneDirectionJourneys` drops the "each way" symmetry claim for a Combine plan
+// whose first and last stops differ — see lib/journeyText.
+export default function DayCard({ day, isOpen, badge, onToggle, hoursDisplay, oneDirectionJourneys }) {
   const tag = day.isTravel ? " · Travel" : day.flexible ? " · Flexible" : "";
-  const journeyText = day.journey || null;
+  // The generated sentence, kept verbatim for the identity check below so the
+  // "shown once" dedupe still matches the timeline note it came from.
+  const rawJourney = day.journey || null;
+  const journeyText = rawJourney && oneDirectionJourneys ? oneDirectionJourney(rawJourney) : rawJourney;
+  const numericJourneyHidden = hoursDisplay === "none" || hoursDisplay === "unknown";
   const journeyInTimeline =
-    !!journeyText && (day.timeline || []).some((e) => (e.source ? day[e.source] : e.note) === journeyText);
+    !!rawJourney && (day.timeline || []).some((e) => (e.source ? day[e.source] : e.note) === rawJourney);
   const showJourneyLine =
-    !!journeyText && hoursDisplay !== "none" && !(hoursDisplay === "once" && journeyInTimeline);
+    !!rawJourney && !numericJourneyHidden && !(hoursDisplay === "once" && journeyInTimeline);
+  const showOriginPrompt = hoursDisplay === "unknown" && !!rawJourney;
   return (
     <div
       className={`rounded-2xl motion-safe:transition-colors motion-safe:duration-200 ${
@@ -100,8 +115,12 @@ export default function DayCard({ day, isOpen, badge, onToggle, hoursDisplay }) 
               const Icon = eventIcon(e);
               let note = e.source ? day[e.source] : e.note;
               // With no usable origin the hours line is not a route estimate, so
-              // the timeline does not repeat it either.
-              if (hoursDisplay === "none" && note && note === journeyText) note = null;
+              // the timeline does not repeat it either. Where it is kept, an
+              // asymmetric Combine journey loses its "each way" claim here too,
+              // so the sentence reads the same in both places on the card.
+              if (note && note === rawJourney) {
+                note = numericJourneyHidden ? null : oneDirectionJourneys ? journeyText : note;
+              }
               return (
                 <li key={i} className="relative flex gap-3 pb-5 last:pb-0">
                   <span
@@ -137,7 +156,10 @@ export default function DayCard({ day, isOpen, badge, onToggle, hoursDisplay }) 
             })}
           </ol>
           {showJourneyLine && (
-            <p className="text-xs text-wn-text-2-l mt-3 italic">{day.journey}</p>
+            <p className="text-xs text-wn-text-2-l mt-3 italic">{journeyText}</p>
+          )}
+          {showOriginPrompt && (
+            <p className="text-xs text-wn-text-2-l mt-3 italic">{UNKNOWN_ORIGIN_TRAVEL_TIME}</p>
           )}
           <div className="mt-5 space-y-3">
             <DetailLine label="Getting around" value={day.gettingAround} />
