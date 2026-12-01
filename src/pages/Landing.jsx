@@ -28,7 +28,7 @@ import {
 } from "@/lib/discoveryCollections";
 
 const TRUST = [
-  { icon: MapPinned, label: "54 curated destinations" },
+  { icon: MapPinned, label: "Curated destinations" },
   { icon: Gauge, label: "Practicality-aware matching" },
   { icon: UserX, label: "No account required" }
 ];

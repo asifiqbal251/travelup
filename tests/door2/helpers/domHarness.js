@@ -443,7 +443,8 @@ export async function loadClassicPlannerModule() {
         export { default as Results } from './src/pages/Results.jsx';
         export { default as TripDetail } from './src/pages/TripDetail.jsx';
         export { AuthProvider, useAuth } from './src/lib/AuthContext.jsx';
-        export { clearMultiStopLegs, getMultiStopLegs, getSelectedDestinationId, getSavedTrips, loadState, setMultiStopLegs, setPrefs, setSelectedDestinationId, tripFingerprint } from './src/lib/storage.js';
+        export { default as SavedTripDetail } from './src/pages/SavedTripDetail.jsx';
+        export { buildTripSnapshot, saveNewTrip, clearMultiStopLegs, getMultiStopLegs, getSelectedDestinationId, getSavedTrips, loadState, setMultiStopLegs, setPrefs, setSelectedDestinationId, tripFingerprint } from './src/lib/storage.js';
         export { generateMultiDestItinerary } from './src/lib/multiDestItinerary.js';
         export { generateItinerary } from './src/lib/itinerary.js';
         export { resolveJapanRoute, JAPAN_ROUTE_DESTINATION_ID } from './src/lib/japanRoute.js';

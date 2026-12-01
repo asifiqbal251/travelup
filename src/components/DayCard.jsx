@@ -52,8 +52,9 @@ function DetailLine({ label, value }) {
 //               journey line's place. No number, no mode, no endpoint.
 // Left undefined by saved/organizer trips, which render exactly as before.
 //
-// `oneDirectionJourneys` drops the "each way" symmetry claim for a Combine plan
-// whose first and last stops differ — see lib/journeyText.
+// `oneDirectionJourneys` drops the "each way" symmetry claim for a freshly
+// generated Combine plan whose first and last stops differ — see lib/journeyText.
+// A saved trip never sets it: its cards render the sentence exactly as stored.
 export default function DayCard({ day, isOpen, badge, onToggle, hoursDisplay, oneDirectionJourneys }) {
   const tag = day.isTravel ? " · Travel" : day.flexible ? " · Flexible" : "";
   // The generated sentence, kept verbatim for the identity check below so the

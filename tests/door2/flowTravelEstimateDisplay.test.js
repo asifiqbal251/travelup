@@ -19,7 +19,9 @@
 //   - known origin: the estimate stays, at most once per card, and a Combine
 //     trip whose first and last stops differ never claims "each way" symmetry;
 //   - the day count, the retained leg allocation and the estimate-free
-//     inter-stop connector card are all unchanged.
+//     inter-stop connector card are all unchanged;
+//   - a SAVED two-stop trip is not a fresh plan: its cards keep the journey
+//     sentence exactly as stored, "each way" included.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -178,6 +180,52 @@ async function openDay(user, dayNumber) {
 
 const countOf = (haystack, needle) => haystack.split(needle).length - 1;
 
+/** Seed one saved two-stop trip and open it on the real saved-trip page. It is
+ * built here with a known origin, so its stored cards carry a numeric "each way"
+ * estimate — the thing a saved trip must keep. Nothing about it is passed to the
+ * page: SavedTripDetail reads the snapshot and nothing else. */
+async function openSavedTwoStopTrip() {
+  const { render, screen, cleanup, userEvent } = await testingLibrary();
+  cleanup();
+  resetLocation('/saved-trips');
+  clearStorage();
+
+  const prefs = { ...NO_ORIGIN, ...VANCOUVER };
+  const itinerary = M.generateMultiDestItinerary(
+    [{ destination: CUSCO, days: 9 }, { destination: HUARAZ, days: 5 }],
+    prefs
+  ).days;
+  const snapshot = M.buildTripSnapshot({
+    dest: CUSCO,
+    prefs,
+    fingerprint: 'saved-two-stop-control',
+    itinerary,
+    packingGroups: [],
+    packingState: { checkedItemIds: [], customItems: [], removedItemIds: [] },
+    travelFit: null,
+    score: null,
+    legs: [
+      { destinationId: 'cusco', days: 9, name: 'Cusco', country: 'Peru' },
+      { destinationId: 'huaraz', days: 5, name: 'Huaraz', country: 'Peru' },
+    ],
+  });
+  const saved = M.saveNewTrip(snapshot);
+  assert.ok(saved.ok, 'the seeded saved trip must store');
+
+  const id = saved.value.id;
+  resetLocation(`/saved-trips/${id}`);
+  const el = M.React.createElement;
+  render(
+    el(M.AuthProvider, null,
+      el(M.MemoryRouter, { initialEntries: [`/saved-trips/${id}`] },
+        el(M.Routes, null,
+          el(M.Route, { path: '/saved-trips/:savedTripId', element: el(M.SavedTripDetail) }),
+          el(M.Route, { path: '/saved-trips', element: el('div', null, 'SAVED-TRIPS-LIST') }))))
+  );
+  await screen.findByRole('button', { name: /Delete saved trip/ }, { timeout: 10000 });
+  return { screen, user: userEvent.setup() };
+}
+
 // ---- 1. The reported repro: Peru Combine, 14 days, no departure city ----
 
 test('Peru Combine 14 days, no origin: 14 days, Cusco 9 and Huaraz 5 retained, and no journey hours anywhere', async () => {
@@ -279,4 +327,34 @@ test('Single destination, no origin: no journey hours on any card, and one neutr
   const outbound = await openDay(user, 1);
   assert.equal(/hours/i.test(outbound.textContent), false, `no journey hours may be rendered: ${JSON.stringify(outbound.textContent)}`);
   assert.equal(outbound.textContent.includes(UNKNOWN_LINE), false, 'the card does not repeat what Travel Fit already says');
+});
+
+// ---- 5. The fresh-only boundary: a saved two-stop trip is not a fresh plan ----
+//
+// SavedTripDetail renders a stored snapshot: it passes the saved legs but no
+// origin state, because there is no origin left to assess. Nothing on that page
+// may be recomputed or rewritten, so its cards keep the sentence exactly as it
+// was saved — "each way" included — even where the two stops differ. The
+// asymmetry correction belongs to freshly generated plans only.
+
+test('a saved two-stop trip renders its stored journey sentence unchanged', async () => {
+  const { user } = await openSavedTwoStopTrip();
+
+  const page = document.body.textContent;
+  assert.ok(page.includes('Cusco'), 'the saved route still shows its first stop');
+  assert.ok(page.includes('Huaraz'), 'and its second');
+
+  await expandAllLegs(user);
+  const outbound = await openDay(user, 1);
+  const outboundText = outbound.textContent;
+  assert.match(
+    outboundText,
+    /hours each way/,
+    `the stored estimate renders exactly as saved: ${JSON.stringify(outboundText)}`
+  );
+  assert.equal(
+    countOf(document.body.textContent, 'each way') >= 1,
+    true,
+    'the saved page keeps the stored wording rather than rewriting it'
+  );
 });

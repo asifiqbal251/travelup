@@ -349,7 +349,14 @@ export default function TripView({
 
   // A stitched plan that starts at one stop and ends at another makes two
   // different journeys, so neither card may claim "each way" symmetry for them.
+  //
+  // Fresh trips only: the trip page passes `originKnown` for every plan it
+  // generates, which is what makes this a statement about the journey the card
+  // is showing. A saved trip renders its stored snapshot and passes no
+  // presentation input at all -- there is no origin to re-assess and nothing to
+  // correct, so its cards keep the sentence exactly as it was saved.
   const oneDirectionJourneys =
+    typeof originKnown === "boolean" &&
     Array.isArray(legs) && legs.length >= 2 &&
     legs[0].destinationId !== legs[legs.length - 1].destinationId;
 
