@@ -448,6 +448,8 @@ export async function loadClassicPlannerModule() {
         export { generateMultiDestItinerary } from './src/lib/multiDestItinerary.js';
         export { generateItinerary } from './src/lib/itinerary.js';
         export { resolveJapanRoute, JAPAN_ROUTE_DESTINATION_ID } from './src/lib/japanRoute.js';
+        export { japanPlanScope } from './src/lib/planScope.js';
+        export * as TripDraft from './src/lib/tripDraft.js';
         export { default as TripView } from './src/components/TripView.jsx';
         export { default as React } from 'react';
         export * as ReactDOMClient from 'react-dom/client';
