@@ -29,6 +29,8 @@ import GuestUpgradeModal from "@/components/guest/GuestUpgradeModal";
 import GuestSaveBanner from "@/components/guest/GuestSaveBanner";
 import TripNameInput from "@/components/TripNameInput";
 import { autoTripName } from "@/lib/tripName";
+import DownloadItineraryButton from "@/components/DownloadItineraryButton";
+import { buildTripDraft, draftTitle } from "@/lib/tripDraft";
 
 const QUOTA_MSG = "This browser is out of space for another saved trip. Delete an older saved trip and try again.";
 const GENERIC_MSG = "We couldn't save this itinerary in this browser. Check your browser storage settings and try again.";
@@ -246,6 +248,15 @@ export default function TripDetail() {
   });
   const nameValue = nameInput ?? savedName ?? suggestedName;
 
+  // Planner → organizer handoff. Built only from the result on screen: the
+  // generated days, the reviewed titles, and the plan's own scope where one
+  // exists. Saving is untouched and stays the primary action.
+  const draftResult = buildTripDraft({
+    title: draftTitle({ display, planScope, legs: shownLegs }),
+    countries: isMultiStop ? builtLegs.map((l) => l.country) : [display.country],
+    itinerary
+  });
+
   const persistPacking = (next) => {
     setPackingState(next);
     setActiveTripPacking(fingerprint, next);
@@ -428,16 +439,21 @@ export default function TripDetail() {
               placeholder={suggestedName}
               onChange={setNameInput}
             />
-            <Button
-              onClick={doSave}
-              variant={alreadySaved ? "outline" : "default"}
-              className={`w-full sm:w-auto min-h-12 ${alreadySaved ? "" : "wn-cta-light"}`}
-              aria-label={alreadySaved ? "Replace saved itinerary" : "Save itinerary"}
-            >
-              {alreadySaved
-                ? <><BookmarkCheck className="w-4 h-4 mr-2" /> Saved — tap to replace</>
-                : <><Bookmark className="w-4 h-4 mr-2" /> Save itinerary</>}
-            </Button>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Button
+                onClick={doSave}
+                variant={alreadySaved ? "outline" : "default"}
+                className={`w-full sm:w-auto min-h-12 ${alreadySaved ? "" : "wn-cta-light"}`}
+                aria-label={alreadySaved ? "Replace saved itinerary" : "Save itinerary"}
+              >
+                {alreadySaved
+                  ? <><BookmarkCheck className="w-4 h-4 mr-2" /> Saved — tap to replace</>
+                  : <><Bookmark className="w-4 h-4 mr-2" /> Save itinerary</>}
+              </Button>
+              {/* Secondary to Save: a browser-local JSON draft, only when the
+                  result on screen can actually be drafted. */}
+              {draftResult.ok && <DownloadItineraryButton draft={draftResult.draft} />}
+            </div>
           </div>
 
           {alreadySaved && <GuestSaveBanner className="mb-6" />}

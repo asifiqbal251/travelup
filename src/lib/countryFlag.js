@@ -34,6 +34,34 @@ function iso2ToFlag(iso2) {
   return String.fromCodePoint(0x1f1e6 + c1, 0x1f1e6 + c2);
 }
 
+// The distinct country components of a country string, in the order written:
+// "Argentina & Chile" -> ["Argentina", "Chile"], "Costa Rica" -> ["Costa Rica"].
+function countryParts(country) {
+  if (!country) return [];
+  const parts = [];
+  for (const raw of String(country).split(/&|,|\band\b|\//i)) {
+    const part = raw.trim();
+    if (part && !parts.includes(part)) parts.push(part);
+  }
+  return parts;
+}
+
+// Every ISO2 code the reviewed map knows for a country string, in the order
+// written, plus every component it does not know. A caller that needs a complete
+// answer (the trip draft, whose receiver requires every country of the trip)
+// declines when `unresolved` is non-empty instead of exporting a partial set; a
+// caller that only wants a flag ignores it.
+export function resolveCountryCodes(country) {
+  const codes = [];
+  const unresolved = [];
+  for (const part of countryParts(country)) {
+    const iso = COUNTRY_TO_ISO2[part];
+    if (!iso) unresolved.push(part);
+    else if (!codes.includes(iso)) codes.push(iso);
+  }
+  return { codes, unresolved };
+}
+
 // For a multi-country destination string (e.g. "Argentina & Chile"), fall back
 // to the first listed country's flag rather than showing none. Single-country
 // values (the common case) hit the map directly.

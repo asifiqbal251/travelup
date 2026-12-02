@@ -169,6 +169,9 @@ export function resolveJapanRoute(dest) {
             : ["Arrival", "Free time", "Evening at leisure"],
         optionalSwap: null,
         overnight: kind === "return" ? day.overnight : `Overnight in ${entry.overnight}.`,
+        // The structured companion to that display string. A return slot ends in
+        // transit or at home, so it confirms no place.
+        overnightPlace: kind === "return" ? null : entry.overnight,
         timeline,
       };
     },
@@ -191,10 +194,12 @@ export function resolveJapanRoute(dest) {
             ...day,
             location: entry.city,
             overnight: day.overnight === "Home" ? day.overnight : `Overnight in ${entry.overnight}.`,
+            // The authored city slept in, as data rather than display prose.
+            overnightPlace: day.overnight === "Home" ? null : entry.overnight,
           };
         }
         if (day.title === "Arrival & recovery" || day.flexible) {
-          return { ...day, location: base, overnight: `Overnight in ${base}.` };
+          return { ...day, location: base, overnight: `Overnight in ${base}.`, overnightPlace: base };
         }
         return day;
       });

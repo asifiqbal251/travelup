@@ -30,7 +30,7 @@ export const TRAVEL_ONLY_COVERAGE = "This plan reserves its days for travel.";
  * @param {Array}   args.itinerary   the generated days (already route-applied)
  * @param {object}  args.display     normalised destination display
  * @param {boolean} args.knownOrigin whether a usable departure city was known
- * @returns {{coverage: object, travelNotes: object, travelTimeUnknown: boolean}|null}
+ * @returns {{coverage: object, travelNotes: object, travelTimeUnknown: boolean, hideTravelMode: boolean, bases: string[]}|null}
  */
 export function japanPlanScope({ route, itinerary, display, knownOrigin }) {
   if (!route) return null;
@@ -59,7 +59,8 @@ export function japanPlanScope({ route, itinerary, display, knownOrigin }) {
         intercityNote: null
       },
       travelTimeUnknown,
-      hideTravelMode: true
+      hideTravelMode: true,
+      bases
     };
   }
 
@@ -105,5 +106,8 @@ export function japanPlanScope({ route, itinerary, display, knownOrigin }) {
         : null
   };
 
-  return { coverage, travelNotes, travelTimeUnknown, hideTravelMode: false };
+  // `bases` is the plan's own place list, in travel order. The page states it as
+  // coverage; the downloadable draft names itself with it, so a plan that covers
+  // less than its catalogue entry never exports the wider label.
+  return { coverage, travelNotes, travelTimeUnknown, hideTravelMode: false, bases };
 }
