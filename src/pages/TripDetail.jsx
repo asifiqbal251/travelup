@@ -207,6 +207,7 @@ export default function TripDetail() {
   const planScope = plannedMultiStop
     ? null
     : japanPlanScope({ route: japanRoute, itinerary, display, knownOrigin: travelFit.known });
+  const scopedTitle = planScope ? (planScope.bases.join(" → ") || "Travel days only") : undefined;
   // Whether a usable departure city was actually assessed — the same city
   // resolution the generated estimates came from, never the presence of a typed
   // string. Presentation only: nothing below reads it for days, dates, tiers or
@@ -241,7 +242,7 @@ export default function TripDetail() {
   // itself ("Peru · 12 days"). Optional throughout — an empty name falls back to
   // the suggestion and never blocks a save.
   const suggestedName = autoTripName({
-    destination: { name: display.name, country: display.country },
+    destination: { name: scopedTitle ?? display.name, country: display.country },
     preferences: prefs,
     legs: shownLegs,
     itinerary,
@@ -417,6 +418,7 @@ export default function TripDetail() {
     <div>
       <TripHeader
         display={display}
+        title={scopedTitle}
         score={isMultiStop ? null : score}
         backHref="/results"
         backLabel="Back to recommendations"

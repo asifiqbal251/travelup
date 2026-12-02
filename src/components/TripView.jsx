@@ -116,8 +116,8 @@ function MultiStopStrip({ legs }) {
 // over the hero instead of cutting to light abruptly.
 //
 // Multi-stop extension (§6): pass `legs` ([{name, days, country}]) to branch
-// into the multi-stop header. The single-destination branch is unchanged.
-export function TripHeader({ display, score, backHref, backLabel, legs }) {
+// into the multi-stop header. A scoped single-entry plan can pass its own title.
+export function TripHeader({ display, title, score, backHref, backLabel, legs }) {
   const isMultiStop = Array.isArray(legs) && legs.length >= 2;
   return (
     <div data-trip-hero className="relative w-full h-[52vh] sm:h-[58vh] min-h-[380px] max-h-[620px] bg-wn-page overflow-hidden">
@@ -161,7 +161,7 @@ export function TripHeader({ display, score, backHref, backLabel, legs }) {
           ) : (
             <>
               <h1 className="font-display font-extrabold tracking-[-0.02em] text-wn-text text-4xl sm:text-5xl">
-                {display.name}
+                {title ?? display.name}
               </h1>
               <p className="text-wn-text-2 text-[15px] sm:text-base mt-2 flex items-center gap-2">
                 {flagForCountry(display.country) && <span aria-hidden="true">{flagForCountry(display.country)}</span>}
