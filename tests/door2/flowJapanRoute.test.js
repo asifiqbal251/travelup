@@ -219,6 +219,8 @@ test('the same record under a different id renders the default plan, so the asse
   const user = userEvent.setup();
   const opened = await expandEveryDay(user);
   const shown = allText(opened);
+  assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Tokyo & Kyoto, Japan');
+  assert.equal(screen.getByRole('textbox', { name: 'Trip name' }).value, 'Tokyo & Kyoto, Japan · 7 days');
   assert.ok(shown.includes('Himeji & Kobe day trip'), 'the default plan still ranks Himeji & Kobe in');
   assert.ok(shown.includes('Return to Osaka'), 'the default plan still shows the Osaka return it never established');
   assert.ok(shown.includes('Overnight in Tokyo & Kyoto, Japan'), 'the default plan still labels days with the catalogue title');
@@ -246,6 +248,8 @@ test('7 days, no departure city: the page says it is Tokyo-based, with no Kyoto 
   const opened = await expandEveryDay(user);
   const page = document.body.textContent;
 
+  assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Tokyo');
+  assert.equal(screen.getByRole('textbox', { name: 'Trip name' }).value, 'Tokyo · 7 days');
   assert.match(page, /This plan is based in Tokyo\./, 'the plan must state the base it actually uses');
   assert.match(page, /Hakone, Kyoto and Osaka are not on this itinerary\./, 'and must name what it leaves out');
   assert.match(page, /Travel time depends on where you start\./, 'no usable origin means no numeric estimate');
@@ -266,8 +270,8 @@ test('7 days, no departure city: the page says it is Tokyo-based, with no Kyoto 
 
 test('9 and 14 days, no departure city: scoped coverage, applicable guidance kept, original 5 / 10 days', async () => {
   const cases = [
-    { days: 9, atDestination: 'About 5 days', covers: 'This plan covers Tokyo, Hakone and Kyoto.', missing: 'Osaka is not on this itinerary.' },
-    { days: 14, atDestination: 'About 10 days', covers: 'This plan covers Tokyo, Hakone, Kyoto and Osaka.', missing: null }
+    { days: 9, title: 'Tokyo → Hakone → Kyoto', atDestination: 'About 5 days', covers: 'This plan covers Tokyo, Hakone and Kyoto.', missing: 'Osaka is not on this itinerary.' },
+    { days: 14, title: 'Tokyo → Hakone → Kyoto → Osaka', atDestination: 'About 10 days', covers: 'This plan covers Tokyo, Hakone, Kyoto and Osaka.', missing: null }
   ];
 
   for (const c of cases) {
@@ -275,6 +279,8 @@ test('9 and 14 days, no departure city: scoped coverage, applicable guidance kep
     const opened = await expandEveryDay(user);
     const page = document.body.textContent;
 
+    assert.equal(screen.getByRole('heading', { level: 1 }).textContent, c.title);
+    assert.equal(screen.getByRole('textbox', { name: 'Trip name' }).value, `${c.title} · ${c.days} days`);
     assert.equal(opened.headers.length, c.days, `${c.days} days must keep its calendar days`);
     assert.ok(page.includes(c.atDestination), `${c.days} days must keep ${c.atDestination} at the destination`);
     assert.ok(page.includes(c.covers), `${c.days} days must state the plan it actually covers`);
@@ -318,6 +324,8 @@ test('8 days, no departure city: Tokyo and Hakone, with no Tokyo–Kyoto rail co
   const page = document.body.textContent;
 
   assert.equal(opened.headers.length, 8, 'the calendar days are kept');
+  assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Tokyo → Hakone');
+  assert.equal(screen.getByRole('textbox', { name: 'Trip name' }).value, 'Tokyo → Hakone · 8 days');
   assert.match(page, /This plan covers Tokyo and Hakone\./, 'the scope states the bases it actually uses');
   assert.match(page, /Kyoto and Osaka are not on this itinerary\./, 'and the places it leaves out');
 
@@ -336,6 +344,8 @@ test('4 days, no departure city: a travel-only plan says so, with no numeric hou
   const page = document.body.textContent;
 
   assert.equal(opened.headers.length, 4, 'the calendar days are kept');
+  assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Travel days only');
+  assert.equal(screen.getByRole('textbox', { name: 'Trip name' }).value, 'Travel days only · 4 days');
   assert.match(page, /This plan reserves its days for travel\./, 'the scope states the plan it generated');
   assert.match(page, /Travel time depends on where you start\./, 'the no-origin guard is retained');
 
